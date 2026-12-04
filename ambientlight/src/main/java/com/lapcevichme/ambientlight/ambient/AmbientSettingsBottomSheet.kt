@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lapcevichme.ambientlight.R
@@ -78,6 +80,7 @@ private val ChevronDownIcon: ImageVector by lazy {
  * Styling and color palette for the ambient light settings bottom sheet.
  * Defaults to authentic YouTube dark mode styling (monochromatic white & neutral grays).
  */
+@Immutable
 data class AmbientSheetColors(
     val accentColor: Color = Color.White,
     val containerColor: Color = Color(0xFF1E1E1E),
@@ -204,7 +207,7 @@ fun AmbientSettingsBottomSheet(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
-                color = Color(0x66FFFFFF)
+                color = colors.secondaryContentColor.copy(alpha = 0.45f)
             )
         },
         modifier = modifier
@@ -355,7 +358,7 @@ fun AmbientSettingsContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         text = stringResource(R.string.ambient_enable),
                         color = colors.contentColor,
@@ -476,7 +479,10 @@ fun AmbientSettingsContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Settings,
                                 contentDescription = null,
@@ -657,7 +663,10 @@ private fun DirectionChip(
                 text = label,
                 color = if (checked) colors.accentColor else colors.secondaryContentColor,
                 fontSize = 12.sp,
-                fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal
+                fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

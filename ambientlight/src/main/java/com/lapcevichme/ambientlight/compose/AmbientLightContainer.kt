@@ -190,13 +190,11 @@ fun AmbientLightContainer(
     backdropView: AmbientBackdropView = rememberAmbientBackdropView(),
     content: @Composable BoxScope.(backdropView: AmbientBackdropView) -> Unit
 ) {
-    // Keep parameters in sync with state
-    state.applyTo(backdropView)
-
     Box(modifier = modifier) {
         // LAYER 0: Ambient Backdrop View matching container bounds
         AndroidView(
             factory = { backdropView },
+            update = { view -> state.applyTo(view) },
             modifier = Modifier.matchParentSize()
         )
 
@@ -211,7 +209,7 @@ fun AmbientLightContainer(
 @Composable
 fun rememberAmbientBackdropView(): AmbientBackdropView {
     val context = LocalContext.current
-    return remember { AmbientBackdropView(context) }
+    return remember(context) { AmbientBackdropView(context) }
 }
 
 /**
