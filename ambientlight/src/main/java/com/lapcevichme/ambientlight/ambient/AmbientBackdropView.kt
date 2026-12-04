@@ -11,11 +11,16 @@ import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.os.Parcel
+import android.os.Parcelable
 import android.util.AttributeSet
 import android.view.TextureView
 import android.view.View
 import android.view.View.OnLayoutChangeListener
+import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
+import androidx.core.content.withStyledAttributes
+import com.lapcevichme.ambientlight.R
 import com.lapcevichme.ambientlight.player.InterceptingTextureView
 import java.lang.ref.WeakReference
 
@@ -66,7 +71,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     /**
      * Spread reach distance: 0.15 = tight aura around video, 0.8+ = deep expansion into UI.
      */
-    var spreadLimit: Float = 0.55f
+    var spreadLimit: Float = 0.40f
         set(value) {
             if (field == value) return
             field = value
@@ -210,7 +215,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     var flickerReduction: Int
         get() = temporalSmoother.flickerReductionPercent
         set(value) {
-            temporalSmoother.flickerReductionPercent = value
+            temporalSmoother.flickerReductionPercent = value.coerceIn(0, 100)
         }
 
     var onDominantColorListener: ((Int) -> Unit)? = null
@@ -226,9 +231,41 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var lastPixelTop = 0f
     private var lastPixelRight = 0f
     private var lastPixelBottom = 0f
+    private var lastPositionBackdropWidth = -1
+    private var lastPositionBackdropHeight = -1
+
+    private var suppressUpdates = false
 
     init {
         setWillNotDraw(false)
+        if (attrs != null) {
+            suppressUpdates = true
+            try {
+                context.withStyledAttributes(attrs, R.styleable.AmbientBackdropView, defStyleAttr, 0) {
+                    isAmbientEnabled = getBoolean(R.styleable.AmbientBackdropView_ambientEnabled, isAmbientEnabled)
+                    blur = getFloat(R.styleable.AmbientBackdropView_ambientBlur, blur)
+                    brightness = getFloat(R.styleable.AmbientBackdropView_ambientBrightness, brightness)
+                    vibrance = getFloat(R.styleable.AmbientBackdropView_ambientVibrance, vibrance)
+                    contrast = getFloat(R.styleable.AmbientBackdropView_ambientContrast, contrast)
+                    spreadLimit = getFloat(R.styleable.AmbientBackdropView_ambientSpreadLimit, spreadLimit)
+                    edgeSize = getFloat(R.styleable.AmbientBackdropView_ambientEdgeSize, edgeSize)
+                    flickerReduction = getInt(R.styleable.AmbientBackdropView_ambientFlickerReduction, flickerReduction)
+                    isOledMode = getBoolean(R.styleable.AmbientBackdropView_ambientOledMode, isOledMode)
+                    isLetterboxDetectionEnabled = getBoolean(
+                        R.styleable.AmbientBackdropView_ambientDetectLetterbox,
+                        isLetterboxDetectionEnabled
+                    )
+                    fadeStart = getFloat(R.styleable.AmbientBackdropView_ambientFadeStart, fadeStart)
+                    fadeCurve = getFloat(R.styleable.AmbientBackdropView_ambientFadeCurve, fadeCurve)
+                    directionTop = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionTop, directionTop)
+                    directionBottom = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionBottom, directionBottom)
+                    directionLeft = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionLeft, directionLeft)
+                    directionRight = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionRight, directionRight)
+                }
+            } finally {
+                suppressUpdates = false
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             initShader()
         }
@@ -261,7 +298,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var appliedBlurRadius = -1f
 
     private fun updateBlurEffect() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (suppressUpdates || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val playerHeight = if (hasVideoPosition) lastPixelBottom - lastPixelTop else height.toFloat()
         // Kroos: blurPx = blur2 * (projectorHeight / 512) * 1.275 ≈ 0.0025 * blur2 * height (CSS blur = sigma).
         // RenderEffect takes a radius and converts it with sigma = 0.57735 * radius + 0.5, so invert that.
@@ -282,6 +319,16 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Updates the video's layout position on screen to align spatial light projection.
      */
     fun updateVideoPosition(pixelLeft: Float, pixelTop: Float, pixelRight: Float, pixelBottom: Float) {
+        if (hasVideoPosition &&
+            pixelLeft == lastPixelLeft &&
+            pixelTop == lastPixelTop &&
+            pixelRight == lastPixelRight &&
+            pixelBottom == lastPixelBottom &&
+            width == lastPositionBackdropWidth &&
+            height == lastPositionBackdropHeight
+        ) {
+            return
+        }
         hasVideoPosition = true
         lastPixelLeft = pixelLeft
         lastPixelTop = pixelTop
@@ -291,6 +338,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        lastPositionBackdropWidth = width
+        lastPositionBackdropHeight = height
 
         videoNormLeft = (pixelLeft / w).coerceIn(0f, 1f)
         videoNormTop = (pixelTop / h).coerceIn(0f, 1f)
@@ -305,6 +354,8 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private var attachedTextureViewRef: WeakReference<InterceptingTextureView>? = null
     private var attachedLayoutListener: OnLayoutChangeListener? = null
+    private var attachedPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var observedViewTreeObserver: ViewTreeObserver? = null
     private var attachedFrameListener: ((TextureView) -> Unit)? = null
     private var attachedFrameBuffer: Bitmap? = null
     private var attachedDownsampleWidth: Int = 128
@@ -383,6 +434,19 @@ class AmbientBackdropView @JvmOverloads constructor(
         attachedLayoutListener = listener
         textureView.addOnLayoutChangeListener(listener)
         addOnLayoutChangeListener(listener)
+
+        val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+            if (isAmbientEnabled && isShown) {
+                syncAttachedVideoCoordinates()
+            }
+            true
+        }
+        attachedPreDrawListener = preDrawListener
+        val vto = viewTreeObserver
+        if (vto.isAlive) {
+            vto.addOnPreDrawListener(preDrawListener)
+            observedViewTreeObserver = vto
+        }
         listenersRegistered = true
     }
 
@@ -392,10 +456,20 @@ class AmbientBackdropView @JvmOverloads constructor(
             textureView?.removeOnLayoutChangeListener(listener)
             removeOnLayoutChangeListener(listener)
         }
+        attachedPreDrawListener?.let { preDraw ->
+            val savedVto = observedViewTreeObserver
+            if (savedVto != null && savedVto.isAlive) {
+                savedVto.removeOnPreDrawListener(preDraw)
+            } else if (viewTreeObserver.isAlive) {
+                viewTreeObserver.removeOnPreDrawListener(preDraw)
+            }
+        }
         if (listenersRegistered && textureView?.onFrameUpdatedListener === attachedFrameListener) {
             textureView?.onFrameUpdatedListener = null
         }
         attachedLayoutListener = null
+        attachedPreDrawListener = null
+        observedViewTreeObserver = null
         attachedFrameListener = null
         listenersRegistered = false
     }
@@ -424,10 +498,12 @@ class AmbientBackdropView @JvmOverloads constructor(
         videoView.getLocationOnScreen(videoLocation)
         getLocationOnScreen(backdropLocation)
 
-        val relLeft = (videoLocation[0] - backdropLocation[0]).toFloat()
-        val relTop = (videoLocation[1] - backdropLocation[1]).toFloat()
-        val relRight = relLeft + videoView.width.toFloat()
-        val relBottom = relTop + videoView.height.toFloat()
+        val invScaleX = if (scaleX != 0f) 1f / scaleX else 1f
+        val invScaleY = if (scaleY != 0f) 1f / scaleY else 1f
+        val relLeft = (videoLocation[0] - backdropLocation[0]) * invScaleX
+        val relTop = (videoLocation[1] - backdropLocation[1]) * invScaleY
+        val relRight = relLeft + videoView.width * videoView.scaleX * invScaleX
+        val relBottom = relTop + videoView.height * videoView.scaleY * invScaleY
 
         updateVideoPosition(relLeft, relTop, relRight, relBottom)
     }
@@ -446,6 +522,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private fun updateFallbackGeometry() {
+        if (suppressUpdates) return
         if (!hasVideoPosition || width <= 0 || height <= 0) {
             fallbackDstRect.set(0f, 0f, width.toFloat(), height.toFloat())
             refreshFallbackBuffer()
@@ -467,12 +544,14 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     /** Re-projects the last frame after geometry/parameter changes (e.g. while paused). */
     private fun refreshFallbackBuffer() {
+        if (suppressUpdates) return
         if (ambientShader == null && hasValidFrame) {
             renderFallbackBuffer()
         }
     }
 
     private fun updateFallbackColorMatrix() {
+        if (suppressUpdates) return
         fallbackColorMatrix.reset()
 
         // 1. Contrast (centered at 128)
@@ -506,6 +585,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private fun updateFallbackAlpha() {
+        if (suppressUpdates) return
         if (!isOledMode) {
             fallbackPaint.alpha = 255
             return
@@ -793,6 +873,62 @@ class AmbientBackdropView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
+    override fun onSaveInstanceState(): Parcelable? {
+        val superState = super.onSaveInstanceState() ?: return null
+        return SavedState(superState).also { state ->
+            state.isAmbientEnabled = isAmbientEnabled
+            state.blur = blur
+            state.brightness = brightness
+            state.vibrance = vibrance
+            state.contrast = contrast
+            state.spreadLimit = spreadLimit
+            state.edgeSize = edgeSize
+            state.flickerReduction = flickerReduction
+            state.isOledMode = isOledMode
+            state.isLetterboxDetectionEnabled = isLetterboxDetectionEnabled
+            state.fadeStart = fadeStart
+            state.fadeCurve = fadeCurve
+            state.directionTop = directionTop
+            state.directionBottom = directionBottom
+            state.directionLeft = directionLeft
+            state.directionRight = directionRight
+        }
+    }
+
+    override fun onRestoreInstanceState(state: Parcelable?) {
+        if (state !is SavedState) {
+            super.onRestoreInstanceState(state)
+            return
+        }
+        super.onRestoreInstanceState(state.superState)
+        suppressUpdates = true
+        try {
+            isAmbientEnabled = state.isAmbientEnabled
+            blur = state.blur
+            brightness = state.brightness
+            vibrance = state.vibrance
+            contrast = state.contrast
+            spreadLimit = state.spreadLimit
+            edgeSize = state.edgeSize
+            flickerReduction = state.flickerReduction
+            isOledMode = state.isOledMode
+            isLetterboxDetectionEnabled = state.isLetterboxDetectionEnabled
+            fadeStart = state.fadeStart
+            fadeCurve = state.fadeCurve
+            directionTop = state.directionTop
+            directionBottom = state.directionBottom
+            directionLeft = state.directionLeft
+            directionRight = state.directionRight
+        } finally {
+            suppressUpdates = false
+        }
+        updateBlurEffect()
+        updateFallbackColorMatrix()
+        updateFallbackAlpha()
+        updateFallbackGeometry()
+        postInvalidateOnAnimation()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!isAmbientEnabled || !hasValidFrame) return
@@ -804,6 +940,74 @@ class AmbientBackdropView @JvmOverloads constructor(
             val buffer = fallbackBuffer
             if (buffer != null && fallbackDstRect.width() > 0f && fallbackDstRect.height() > 0f) {
                 canvas.drawBitmap(buffer, null, fallbackDstRect, fallbackPaint)
+            }
+        }
+    }
+
+    private class SavedState : BaseSavedState {
+        var isAmbientEnabled: Boolean = true
+        var blur: Float = 30f
+        var brightness: Float = 1.0f
+        var vibrance: Float = 0.0f
+        var contrast: Float = 1.0f
+        var spreadLimit: Float = 0.40f
+        var edgeSize: Float = 0.12f
+        var flickerReduction: Int = 10
+        var isOledMode: Boolean = false
+        var isLetterboxDetectionEnabled: Boolean = true
+        var fadeStart: Float = 0.15f
+        var fadeCurve: Float = 35f
+        var directionTop: Boolean = true
+        var directionBottom: Boolean = true
+        var directionLeft: Boolean = true
+        var directionRight: Boolean = true
+
+        constructor(superState: Parcelable) : super(superState)
+
+        private constructor(parcel: Parcel) : super(parcel) {
+            isAmbientEnabled = parcel.readByte() != 0.toByte()
+            blur = parcel.readFloat()
+            brightness = parcel.readFloat()
+            vibrance = parcel.readFloat()
+            contrast = parcel.readFloat()
+            spreadLimit = parcel.readFloat()
+            edgeSize = parcel.readFloat()
+            flickerReduction = parcel.readInt()
+            isOledMode = parcel.readByte() != 0.toByte()
+            isLetterboxDetectionEnabled = parcel.readByte() != 0.toByte()
+            fadeStart = parcel.readFloat()
+            fadeCurve = parcel.readFloat()
+            directionTop = parcel.readByte() != 0.toByte()
+            directionBottom = parcel.readByte() != 0.toByte()
+            directionLeft = parcel.readByte() != 0.toByte()
+            directionRight = parcel.readByte() != 0.toByte()
+        }
+
+        override fun writeToParcel(out: Parcel, flags: Int) {
+            super.writeToParcel(out, flags)
+            out.writeByte(if (isAmbientEnabled) 1 else 0)
+            out.writeFloat(blur)
+            out.writeFloat(brightness)
+            out.writeFloat(vibrance)
+            out.writeFloat(contrast)
+            out.writeFloat(spreadLimit)
+            out.writeFloat(edgeSize)
+            out.writeInt(flickerReduction)
+            out.writeByte(if (isOledMode) 1 else 0)
+            out.writeByte(if (isLetterboxDetectionEnabled) 1 else 0)
+            out.writeFloat(fadeStart)
+            out.writeFloat(fadeCurve)
+            out.writeByte(if (directionTop) 1 else 0)
+            out.writeByte(if (directionBottom) 1 else 0)
+            out.writeByte(if (directionLeft) 1 else 0)
+            out.writeByte(if (directionRight) 1 else 0)
+        }
+
+        companion object {
+            @JvmField
+            val CREATOR: Parcelable.Creator<SavedState> = object : Parcelable.Creator<SavedState> {
+                override fun createFromParcel(source: Parcel): SavedState = SavedState(source)
+                override fun newArray(size: Int): Array<SavedState?> = arrayOfNulls(size)
             }
         }
     }

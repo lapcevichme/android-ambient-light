@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="AmbientBackdropView">
+        <attr name="ambientEnabled" format="boolean" />
+        <attr name="ambientBlur" format="float" />
+        <attr name="ambientBrightness" format="float" />
+        <attr name="ambientVibrance" format="float" />
+        <attr name="ambientContrast" format="float" />
+        <attr name="ambientSpreadLimit" format="float" />
+        <attr name="ambientEdgeSize" format="float" />
+        <attr name="ambientFlickerReduction" format="integer" />
+        <attr name="ambientOledMode" format="boolean" />
+        <attr name="ambientDetectLetterbox" format="boolean" />
+        <attr name="ambientFadeStart" format="float" />
+        <attr name="ambientFadeCurve" format="float" />
+        <attr name="ambientDirectionTop" format="boolean" />
+        <attr name="ambientDirectionBottom" format="boolean" />
+        <attr name="ambientDirectionLeft" format="boolean" />
+        <attr name="ambientDirectionRight" format="boolean" />
+    </declare-styleable>
+</resources>

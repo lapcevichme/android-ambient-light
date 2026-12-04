@@ -98,8 +98,10 @@ fun VideoPlayerScreen(exoPlayer: ExoPlayer) {
 
 ### 2. Classic Android Views / XML
 
-```
+```xml
 <FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="320dp">
 
@@ -107,13 +109,17 @@ fun VideoPlayerScreen(exoPlayer: ExoPlayer) {
     <com.lapcevichme.ambientlight.ambient.AmbientBackdropView
         android:id="@+id/ambientBackdrop"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        app:ambientBlur="30"
+        app:ambientBrightness="1.0"
+        app:ambientSpreadLimit="0.40"
+        app:ambientDetectLetterbox="true" />
 
-    <!-- Layer 1: Foreground video player -->
+    <!-- Layer 1: Foreground video player with explicit bounds so ambient glow is visible around it -->
     <com.lapcevichme.ambientlight.player.InterceptingTextureView
         android:id="@+id/videoTexture"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="200dp"
         android:layout_gravity="center"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp" />
@@ -123,11 +129,15 @@ fun VideoPlayerScreen(exoPlayer: ExoPlayer) {
 In your Activity / Fragment:
 
 ```kotlin
-// Automatically links frame extraction and synchronizes layout coordinates
+// Automatically links frame extraction and synchronizes layout, scroll, and animation coordinates
 ambientBackdrop.attachTextureView(videoTexture)
 
 // Attach to ExoPlayer
 exoPlayer.setVideoTextureView(videoTexture)
+
+// In onDestroyView() / onDestroy():
+ambientBackdrop.detachTextureView()
+exoPlayer.clearVideoTextureView(videoTexture)
 ```
 
 

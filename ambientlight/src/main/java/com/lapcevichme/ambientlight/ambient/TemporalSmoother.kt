@@ -19,7 +19,7 @@ import androidx.core.graphics.createBitmap
  * All buffers are reused between frames (no per-frame allocations).
  */
 internal class TemporalSmoother(
-    var flickerReductionPercent: Int = 50 // 0 to 100%
+    var flickerReductionPercent: Int = 10 // 0 to 100%
 ) {
     private var previousPixels = IntArray(0)
     private var currentPixels = IntArray(0)
