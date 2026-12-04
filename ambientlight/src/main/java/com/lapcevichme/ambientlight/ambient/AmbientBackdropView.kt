@@ -12,10 +12,12 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import android.util.AttributeSet
+import android.view.TextureView
 import android.view.View
 import android.view.View.OnLayoutChangeListener
 import androidx.annotation.RequiresApi
 import com.lapcevichme.ambientlight.player.InterceptingTextureView
+import java.lang.ref.WeakReference
 
 /**
  * Custom View rendering the dynamic ambient lighting glow.
@@ -34,12 +36,12 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var ambientShader: AmbientShaderDelegate? = null
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    // Fallback drawing structures for legacy Android (API 24-32)
+    // Fallback drawing structures for legacy Android (API 24-32), allocated lazily only when needed
     private val fallbackBufferWidth = 32
     private val fallbackBufferHeight = 32
-    private val fallbackBuffer = Bitmap.createBitmap(fallbackBufferWidth, fallbackBufferHeight, Bitmap.Config.ARGB_8888)
-    private val fallbackPixels = IntArray(fallbackBufferWidth * fallbackBufferHeight)
-    private val fallbackBlurTemp = IntArray(fallbackBufferWidth * fallbackBufferHeight)
+    private var fallbackBuffer: Bitmap? = null
+    private val fallbackPixels by lazy { IntArray(fallbackBufferWidth * fallbackBufferHeight) }
+    private val fallbackBlurTemp by lazy { IntArray(fallbackBufferWidth * fallbackBufferHeight) }
     private var fallbackFramePixels = IntArray(0)
     private var fallbackLastFrame: Bitmap? = null
     private var fallbackLastCrop = CropBounds()
@@ -169,11 +171,26 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateOledMode(value)
+            if (value && ambientShader == null) {
+                fallbackLastFrame?.let { computeAverageColor(it, fallbackLastCrop, immediate = true) }
+            }
             updateFallbackAlpha()
             postInvalidateOnAnimation()
         }
 
     var isLetterboxDetectionEnabled: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) {
+                letterboxDetector.reset()
+                val zeroCrop = CropBounds()
+                ambientShader?.updateCrop(zeroCrop)
+                fallbackLastCrop = zeroCrop
+                refreshFallbackBuffer()
+            }
+            postInvalidateOnAnimation()
+        }
 
     /**
      * Blur strength as in youtube-ambilight: Gaussian sigma = 0.25% of the player height per unit,
@@ -184,6 +201,9 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             updateBlurEffect()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                refreshFallbackBuffer()
+            }
             postInvalidateOnAnimation()
         }
 
@@ -246,11 +266,13 @@ class AmbientBackdropView @JvmOverloads constructor(
         // Kroos: blurPx = blur2 * (projectorHeight / 512) * 1.275 ≈ 0.0025 * blur2 * height (CSS blur = sigma).
         // RenderEffect takes a radius and converts it with sigma = 0.57735 * radius + 0.5, so invert that.
         val sigma = 0.0025f * blur * playerHeight.coerceAtLeast(0f)
-        val radius = if (sigma > 0.5f) (sigma - 0.5f) / 0.57735f else 0f
-        if (kotlin.math.abs(radius - appliedBlurRadius) < 0.5f) return
-        appliedBlurRadius = radius
-        if (radius > 1f) {
-            setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+        val rawRadius = if (sigma > 0.5f) (sigma - 0.5f) / 0.57735f else 0f
+        val targetRadius = if (rawRadius > 1f) rawRadius else 0f
+        val sameEnabledState = (targetRadius > 0f) == (appliedBlurRadius > 0f)
+        if (sameEnabledState && kotlin.math.abs(targetRadius - appliedBlurRadius) < 0.5f) return
+        appliedBlurRadius = targetRadius
+        if (targetRadius > 0f) {
+            setRenderEffect(RenderEffect.createBlurEffect(targetRadius, targetRadius, Shader.TileMode.CLAMP))
         } else {
             setRenderEffect(null)
         }
@@ -281,15 +303,23 @@ class AmbientBackdropView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
-    private var attachedTextureView: InterceptingTextureView? = null
+    private var attachedTextureViewRef: WeakReference<InterceptingTextureView>? = null
     private var attachedLayoutListener: OnLayoutChangeListener? = null
+    private var attachedFrameListener: ((TextureView) -> Unit)? = null
     private var attachedFrameBuffer: Bitmap? = null
+    private var attachedDownsampleWidth: Int = 128
+    private var attachedDownsampleHeight: Int = 72
+    private var listenersRegistered = false
+    private val videoLocation = IntArray(2)
+    private val backdropLocation = IntArray(2)
 
     /**
      * Connects an [InterceptingTextureView] directly to this backdrop for classic Android Views / XML layouts.
      *
      * Automatically extracts downsampled frames with zero continuous allocations and keeps spatial
-     * light coordinates synchronized across layout changes.
+     * light coordinates synchronized across layout changes. Listeners and buffers are automatically
+     * released when this view is detached from the window; call [detachTextureView] explicitly when
+     * tearing down a screen or reassigning the [textureView] to another backdrop.
      */
     @JvmOverloads
     fun attachTextureView(
@@ -297,16 +327,55 @@ class AmbientBackdropView @JvmOverloads constructor(
         downsampleWidth: Int = 128,
         downsampleHeight: Int = 72
     ) {
-        detachTextureView()
-        attachedTextureView = textureView
-
-        val buffer = Bitmap.createBitmap(downsampleWidth, downsampleHeight, Bitmap.Config.ARGB_8888)
-        attachedFrameBuffer = buffer
-
-        textureView.onFrameUpdatedListener = { view ->
-            view.getBitmap(buffer)
-            processFrame(buffer)
+        require(downsampleWidth > 0 && downsampleHeight > 0) {
+            "Downsample dimensions must be positive (got ${downsampleWidth}x${downsampleHeight})"
         }
+        detachTextureView()
+        attachedTextureViewRef = WeakReference(textureView)
+        attachedDownsampleWidth = downsampleWidth
+        attachedDownsampleHeight = downsampleHeight
+
+        if (isAttachedToWindow) {
+            registerAttachedListeners(overwriteExisting = true)
+            syncAttachedVideoCoordinates()
+            post { syncAttachedVideoCoordinates() }
+        }
+    }
+
+    /**
+     * Detaches the previously connected [InterceptingTextureView] and releases listeners and buffers.
+     */
+    fun detachTextureView() {
+        unregisterAttachedListeners()
+        attachedTextureViewRef = null
+        attachedFrameBuffer = null
+    }
+
+    private fun registerAttachedListeners(overwriteExisting: Boolean) {
+        val textureView = attachedTextureViewRef?.get() ?: return
+        if (listenersRegistered) return
+        if (!overwriteExisting && textureView.onFrameUpdatedListener != null &&
+            textureView.onFrameUpdatedListener !== attachedFrameListener
+        ) {
+            // Another AmbientBackdropView has taken ownership of this TextureView
+            attachedTextureViewRef = null
+            return
+        }
+
+        val buffer = attachedFrameBuffer?.takeIf {
+            it.width == attachedDownsampleWidth && it.height == attachedDownsampleHeight
+        } ?: Bitmap.createBitmap(attachedDownsampleWidth, attachedDownsampleHeight, Bitmap.Config.ARGB_8888).also {
+            attachedFrameBuffer = it
+        }
+
+        val frameListener: (TextureView) -> Unit = { view ->
+            if (isAmbientEnabled && isAttachedToWindow && isShown) {
+                view.getBitmap(buffer)
+                processFrame(buffer)
+            }
+        }
+        attachedFrameListener = frameListener
+        textureView.onFrameUpdatedListener = frameListener
 
         val listener = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             syncAttachedVideoCoordinates()
@@ -314,43 +383,49 @@ class AmbientBackdropView @JvmOverloads constructor(
         attachedLayoutListener = listener
         textureView.addOnLayoutChangeListener(listener)
         addOnLayoutChangeListener(listener)
-
-        syncAttachedVideoCoordinates()
+        listenersRegistered = true
     }
 
-    /**
-     * Detaches the previously connected [InterceptingTextureView] and releases listeners and buffers.
-     */
-    fun detachTextureView() {
-        val textureView = attachedTextureView ?: return
+    private fun unregisterAttachedListeners() {
+        val textureView = attachedTextureViewRef?.get()
         attachedLayoutListener?.let { listener ->
-            textureView.removeOnLayoutChangeListener(listener)
+            textureView?.removeOnLayoutChangeListener(listener)
             removeOnLayoutChangeListener(listener)
         }
-        textureView.onFrameUpdatedListener = null
-        attachedTextureView = null
+        if (listenersRegistered && textureView?.onFrameUpdatedListener === attachedFrameListener) {
+            textureView?.onFrameUpdatedListener = null
+        }
         attachedLayoutListener = null
+        attachedFrameListener = null
+        listenersRegistered = false
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (attachedTextureViewRef?.get() != null) {
+            registerAttachedListeners(overwriteExisting = false)
+            syncAttachedVideoCoordinates()
+            // One-shot post handles re-attach where local bounds did not change inside a moved parent
+            post { syncAttachedVideoCoordinates() }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        unregisterAttachedListeners()
         attachedFrameBuffer = null
+        super.onDetachedFromWindow()
     }
 
     private fun syncAttachedVideoCoordinates() {
-        val videoView = attachedTextureView ?: return
-        if (videoView.width <= 0 || videoView.height <= 0 || width <= 0 || height <= 0) {
-            videoView.post {
-                if (attachedTextureView === videoView) {
-                    syncAttachedVideoCoordinates()
-                }
-            }
-            return
-        }
-        val videoLoc = IntArray(2)
-        videoView.getLocationOnScreen(videoLoc)
+        val videoView = attachedTextureViewRef?.get() ?: return
+        if (!isAttachedToWindow || !videoView.isAttachedToWindow) return
+        if (videoView.width <= 0 || videoView.height <= 0 || width <= 0 || height <= 0) return
 
-        val backdropLoc = IntArray(2)
-        getLocationOnScreen(backdropLoc)
+        videoView.getLocationOnScreen(videoLocation)
+        getLocationOnScreen(backdropLocation)
 
-        val relLeft = (videoLoc[0] - backdropLoc[0]).toFloat()
-        val relTop = (videoLoc[1] - backdropLoc[1]).toFloat()
+        val relLeft = (videoLocation[0] - backdropLocation[0]).toFloat()
+        val relTop = (videoLocation[1] - backdropLocation[1]).toFloat()
         val relRight = relLeft + videoView.width.toFloat()
         val relBottom = relTop + videoView.height.toFloat()
 
@@ -503,10 +578,21 @@ class AmbientBackdropView @JvmOverloads constructor(
             }
         }
 
-        // Fast 2-pass box blur to softly blend the coarse cells
-        fastBoxBlur(fallbackPixels, fallbackBlurTemp, bw, bh)
-        fastBoxBlur(fallbackPixels, fallbackBlurTemp, bw, bh)
-        fallbackBuffer.setPixels(fallbackPixels, 0, bw, 0, 0, bw, bh)
+        // Fast box blur to softly blend the coarse cells; on API 24-30 (no RenderEffect), scale passes with blur
+        val blurPasses = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            2
+        } else if (blur <= 0f) {
+            0
+        } else {
+            (blur / 15f).toInt().coerceIn(1, 6)
+        }
+        repeat(blurPasses) {
+            fastBoxBlur(fallbackPixels, fallbackBlurTemp, bw, bh)
+        }
+        val buffer = fallbackBuffer ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
+            fallbackBuffer = it
+        }
+        buffer.setPixels(fallbackPixels, 0, bw, 0, 0, bw, bh)
     }
 
     /**
@@ -632,10 +718,11 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var lastAvgR = 40f
     private var lastAvgG = 40f
     private var lastAvgB = 40f
+    private var hasComputedAverage = false
     private var reportedColor = Color.TRANSPARENT
     private var averagePixels = IntArray(0)
 
-    private fun computeAverageColor(bitmap: Bitmap, crop: CropBounds) {
+    private fun computeAverageColor(bitmap: Bitmap, crop: CropBounds, immediate: Boolean = false) {
         val needsListener = onDominantColorListener != null
         if (!needsListener && !isOledMode) return
 
@@ -665,9 +752,16 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
         val total = ((x1 - x0) * (y1 - y0)).toFloat()
 
-        lastAvgR += (sumR / total - lastAvgR) * 0.2f
-        lastAvgG += (sumG / total - lastAvgG) * 0.2f
-        lastAvgB += (sumB / total - lastAvgB) * 0.2f
+        if (immediate || !hasComputedAverage) {
+            lastAvgR = sumR / total
+            lastAvgG = sumG / total
+            lastAvgB = sumB / total
+            hasComputedAverage = true
+        } else {
+            lastAvgR += (sumR / total - lastAvgR) * 0.2f
+            lastAvgG += (sumG / total - lastAvgG) * 0.2f
+            lastAvgB += (sumB / total - lastAvgB) * 0.2f
+        }
 
         updateFallbackAlpha()
 
@@ -692,6 +786,9 @@ class AmbientBackdropView @JvmOverloads constructor(
     fun reset() {
         letterboxDetector.reset()
         temporalSmoother.reset()
+        fallbackLastFrame = null
+        fallbackLastCrop = CropBounds()
+        hasComputedAverage = false
         hasValidFrame = false
         postInvalidateOnAnimation()
     }
@@ -704,8 +801,9 @@ class AmbientBackdropView @JvmOverloads constructor(
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shaderPaint)
         } else {
-            if (fallbackDstRect.width() > 0f && fallbackDstRect.height() > 0f) {
-                canvas.drawBitmap(fallbackBuffer, null, fallbackDstRect, fallbackPaint)
+            val buffer = fallbackBuffer
+            if (buffer != null && fallbackDstRect.width() > 0f && fallbackDstRect.height() > 0f) {
+                canvas.drawBitmap(buffer, null, fallbackDstRect, fallbackPaint)
             }
         }
     }

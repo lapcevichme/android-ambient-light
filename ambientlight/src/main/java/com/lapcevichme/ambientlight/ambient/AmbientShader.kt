@@ -180,10 +180,12 @@ internal class AmbientShader : AmbientShaderDelegate {
                 }
             }
 
-            float intensity = falloff * uBrightness;
+            float intensity = max(falloff * uBrightness, 0.0);
+            float alpha = min(intensity, 1.0);
 
-            // Output premultiplied alpha color for proper Skia blending
-            return half4(color.rgb * intensity, intensity);
+            // Output valid premultiplied alpha (rgb <= alpha <= 1.0) for proper Skia SRC_OVER blending
+            half3 premulRgb = min(color.rgb * intensity, half3(alpha));
+            return half4(premulRgb, alpha);
         }
     """.trimIndent()
 
