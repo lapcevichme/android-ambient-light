@@ -95,6 +95,7 @@ internal class AmbientShader : AmbientShaderDelegate {
         float glowFalloff(float distPx, float maxDistPx) {
             float dist = distPx / maxDistPx;
             if (dist >= 1.0) return 0.0;
+            if (dist <= uFadeStart) return 1.0;
             float easing = 16.0 / (max(uFadeCurve, 1.0) * 0.64);
             float fadeProgress = clamp((dist - uFadeStart) / max(1.0 - uFadeStart, 0.001), 0.0, 1.0);
             return 1.0 - pow(fadeProgress, easing);
@@ -127,13 +128,15 @@ internal class AmbientShader : AmbientShaderDelegate {
         }
 
         half4 main(float2 fragCoord) {
+            if (uSpreadLimit <= 0.0) return half4(0.0);
+
             float2 playerMinPx = uVideoRect.xy * uResolution;
             float2 playerSizePx = max((uVideoRect.zw - uVideoRect.xy) * uResolution, float2(1.0));
             float2 playerHalfPx = playerSizePx * 0.5;
 
             // Step size and reach stay relative to the full player (Kroos' ratio)
             float stepPx = max(uEdgeSize * max(playerHalfPx.x, playerHalfPx.y), 1.0);
-            float maxDistPx = max(max(uSpreadLimit, 0.01) * 2.2 * playerHalfPx.x, 1.0);
+            float maxDistPx = max(uSpreadLimit * 2.2 * playerHalfPx.x, 1.0);
 
             // Detected bars only matter for glow that has to cross them: letterbox (top/bottom) crop
             // shrinks the projector for the glow above/below the player, pillarbox (left/right) crop for

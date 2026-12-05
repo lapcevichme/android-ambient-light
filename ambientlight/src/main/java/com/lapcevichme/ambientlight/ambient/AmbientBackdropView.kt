@@ -341,10 +341,10 @@ class AmbientBackdropView @JvmOverloads constructor(
         lastPositionBackdropWidth = width
         lastPositionBackdropHeight = height
 
-        videoNormLeft = (pixelLeft / w).coerceIn(0f, 1f)
-        videoNormTop = (pixelTop / h).coerceIn(0f, 1f)
-        videoNormRight = (pixelRight / w).coerceIn(0f, 1f)
-        videoNormBottom = (pixelBottom / h).coerceIn(0f, 1f)
+        videoNormLeft = pixelLeft / w
+        videoNormTop = pixelTop / h
+        videoNormRight = pixelRight / w
+        videoNormBottom = pixelBottom / h
 
         ambientShader?.updateVideoRect(videoNormLeft, videoNormTop, videoNormRight, videoNormBottom)
         updateBlurEffect()
@@ -523,6 +523,10 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private fun updateFallbackGeometry() {
         if (suppressUpdates) return
+        if (spreadLimit <= 0f) {
+            fallbackDstRect.setEmpty()
+            return
+        }
         if (!hasVideoPosition || width <= 0 || height <= 0) {
             fallbackDstRect.set(0f, 0f, width.toFloat(), height.toFloat())
             refreshFallbackBuffer()
@@ -531,7 +535,7 @@ class AmbientBackdropView @JvmOverloads constructor(
 
         // Same physical reach on every side as the AGSL falloff (spreadLimit * 2.2 * half video width)
         val vWidth = (lastPixelRight - lastPixelLeft).coerceAtLeast(1f)
-        val reach = vWidth * 1.1f * spreadLimit.coerceAtLeast(0.01f)
+        val reach = vWidth * 1.1f * spreadLimit
 
         val left = if (directionLeft) lastPixelLeft - reach else lastPixelLeft
         val top = if (directionTop) lastPixelTop - reach else lastPixelTop
@@ -719,16 +723,21 @@ class AmbientBackdropView @JvmOverloads constructor(
     private fun lerpArgb(a: Int, b: Int, t: Float): Int {
         if (t <= 0f) return a
         if (t >= 1f) return b
+        val aa = (a ushr 24) and 0xFF
+        val ab = (b ushr 24) and 0xFF
+        val outA = aa + (ab - aa) * t
+        if (outA < 0.5f) return 0
         fun ch(shift: Int): Int {
             val ca = (a ushr shift) and 0xFF
             val cb = (b ushr shift) and 0xFF
-            return (ca + (cb - ca) * t).toInt() shl shift
+            val pm = ca * aa + (cb * ab - ca * aa) * t
+            return (pm / outA + 0.5f).toInt().coerceIn(0, 255) shl shift
         }
-        return ch(24) or ch(16) or ch(8) or ch(0)
+        return ((outA + 0.5f).toInt().coerceIn(0, 255) shl 24) or ch(16) or ch(8) or ch(0)
     }
 
     private fun fastBoxBlur(pixels: IntArray, temp: IntArray, w: Int, h: Int) {
-        // Horizontal pass
+        // Horizontal pass (premultiplied RGB weighted by alpha to avoid dark halos at transparent edges)
         for (y in 0 until h) {
             val rowOffset = y * w
             for (x in 0 until w) {
@@ -737,14 +746,24 @@ class AmbientBackdropView @JvmOverloads constructor(
                     val nx = x + dx
                     if (nx in 0 until w) {
                         val p = pixels[rowOffset + nx]
-                        a += (p ushr 24) and 0xFF
-                        r += (p ushr 16) and 0xFF
-                        g += (p ushr 8) and 0xFF
-                        b += p and 0xFF
+                        val pa = (p ushr 24) and 0xFF
+                        a += pa
+                        if (pa > 0) {
+                            r += ((p ushr 16) and 0xFF) * pa
+                            g += ((p ushr 8) and 0xFF) * pa
+                            b += (p and 0xFF) * pa
+                        }
                         count++
                     }
                 }
-                temp[rowOffset + x] = ((a / count) shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                temp[rowOffset + x] = if (a == 0) {
+                    0
+                } else {
+                    ((a / count) shl 24) or
+                        ((r / a).coerceIn(0, 255) shl 16) or
+                        ((g / a).coerceIn(0, 255) shl 8) or
+                        (b / a).coerceIn(0, 255)
+                }
             }
         }
         // Vertical pass
@@ -756,14 +775,24 @@ class AmbientBackdropView @JvmOverloads constructor(
                     val ny = y + dy
                     if (ny in 0 until h) {
                         val p = temp[ny * w + x]
-                        a += (p ushr 24) and 0xFF
-                        r += (p ushr 16) and 0xFF
-                        g += (p ushr 8) and 0xFF
-                        b += p and 0xFF
+                        val pa = (p ushr 24) and 0xFF
+                        a += pa
+                        if (pa > 0) {
+                            r += ((p ushr 16) and 0xFF) * pa
+                            g += ((p ushr 8) and 0xFF) * pa
+                            b += (p and 0xFF) * pa
+                        }
                         count++
                     }
                 }
-                pixels[rowOffset + x] = ((a / count) shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                pixels[rowOffset + x] = if (a == 0) {
+                    0
+                } else {
+                    ((a / count) shl 24) or
+                        ((r / a).coerceIn(0, 255) shl 16) or
+                        ((g / a).coerceIn(0, 255) shl 8) or
+                        (b / a).coerceIn(0, 255)
+                }
             }
         }
     }
@@ -804,7 +833,8 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private fun computeAverageColor(bitmap: Bitmap, crop: CropBounds, immediate: Boolean = false) {
         val needsListener = onDominantColorListener != null
-        if (!needsListener && !isOledMode) return
+        val needsFallbackOled = isOledMode && ambientShader == null
+        if (!needsListener && !needsFallbackOled) return
 
         val width = bitmap.width
         val height = bitmap.height
