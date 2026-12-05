@@ -21,9 +21,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +49,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -62,11 +59,8 @@ import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -92,12 +86,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -145,8 +135,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun getOfflineDemoUri(packageName: String): Uri =
-    "android.resource://$packageName/${R.raw.sample_ambient}".toUri()
+private fun getOfflineDemoUri(packageName: String, rawResId: Int = R.raw.sample_ambient): Uri =
+    "android.resource://$packageName/$rawResId".toUri()
 
 private fun isNumericOrCameraId(name: String): Boolean {
     val stripped = name.replace(" ", "").replace("-", "").replace("_", "")
@@ -235,10 +225,14 @@ fun AmbientSandboxScreen() {
 
     var customVideoUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var customVideoName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedBundledResId by rememberSaveable { mutableIntStateOf(R.raw.sample_ambient) }
     var isFullscreen by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
-    // Hoisted here: PortraitSandboxView leaves composition in fullscreen, which drops its saveable state
+    var showVideoSourceSheet by rememberSaveable { mutableStateOf(false) }
+    var isToolbarVisible by rememberSaveable { mutableStateOf(true) }
+    // Hoisted here: portrait scenes leave composition in fullscreen, which drops their saveable state
     var isCardMode by rememberSaveable { mutableStateOf(false) }
+    var currentScene by rememberSaveable { mutableStateOf(DemoScene.YOUTUBE) }
     // Playback position and play/pause state survive activity recreation (theme/locale/multi-window changes, process death)
     var savedPositionMs by rememberSaveable { mutableLongStateOf(0L) }
     var savedPlayWhenReady by rememberSaveable { mutableStateOf(true) }
@@ -367,10 +361,10 @@ fun AmbientSandboxScreen() {
         }
     }
 
-    LaunchedEffect(customVideoUri) {
+    LaunchedEffect(customVideoUri, selectedBundledResId) {
         playbackErrorCode = null
         backdropView.reset()
-        val mediaUri = customVideoUri ?: getOfflineDemoUri(context.packageName)
+        val mediaUri = customVideoUri ?: getOfflineDemoUri(context.packageName, selectedBundledResId)
         exoPlayer.setMediaItem(MediaItem.fromUri(mediaUri), savedPositionMs)
         exoPlayer.playWhenReady = savedPlayWhenReady
         exoPlayer.prepare()
@@ -423,19 +417,77 @@ fun AmbientSandboxScreen() {
             onOpenSettings = { showSettingsSheet = true }
         )
     } else {
-        PortraitSandboxView(
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (currentScene) {
+                DemoScene.YOUTUBE -> PortraitSandboxView(
+                    backdropView = backdropView,
+                    onSyncBackdrop = syncBackdropState,
+                    textureView = textureView,
+                    exoPlayer = exoPlayer,
+                    videoAspect = videoAspect,
+                    activeVideoTitle = activeVideoTitle,
+                    activeBundledResId = if (customVideoUri == null) selectedBundledResId else null,
+                    onSelectBundledVideo = { resId, title ->
+                        savedPositionMs = 0L
+                        savedPlayWhenReady = true
+                        customVideoUri = null
+                        customVideoName = title
+                        selectedBundledResId = resId
+                    },
+                    onEnterFullscreen = { isFullscreen = true },
+                    isCardMode = isCardMode,
+                    onOpenSettings = { showSettingsSheet = true },
+                    playbackError = playbackError,
+                    onUpdateVideoTitle = { customVideoName = it }
+                )
+
+                DemoScene.BLACK -> PureBlackSceneView(
+                    backdropView = backdropView,
+                    onSyncBackdrop = syncBackdropState,
+                    textureView = textureView,
+                    exoPlayer = exoPlayer,
+                    videoAspect = videoAspect,
+                    isCardMode = isCardMode,
+                    playbackError = playbackError,
+                    onEnterFullscreen = { isFullscreen = true },
+                    onOpenSettings = { showSettingsSheet = true },
+                    onToggleToolbar = { isToolbarVisible = !isToolbarVisible },
+                    showControls = isToolbarVisible
+                )
+
+                DemoScene.PIP -> DraggablePipSceneView(
+                    backdropView = backdropView,
+                    onSyncBackdrop = syncBackdropState,
+                    textureView = textureView,
+                    exoPlayer = exoPlayer,
+                    videoAspect = videoAspect,
+                    playbackError = playbackError,
+                    onEnterFullscreen = { isFullscreen = true },
+                    onOpenSettings = { showSettingsSheet = true },
+                    onToggleToolbar = { isToolbarVisible = !isToolbarVisible }
+                )
+            }
+
+            ExpressiveFloatingToolbar(
+                currentScene = currentScene,
+                visible = if (currentScene == DemoScene.YOUTUBE) true else isToolbarVisible,
+                onSelectScene = { scene ->
+                    currentScene = scene
+                    isToolbarVisible = true
+                },
+                onOpenVideoSource = { showVideoSourceSheet = true },
+                onOpenSettings = { showSettingsSheet = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+
+    if (showVideoSourceSheet) {
+        VideoSourceBottomSheet(
             backdropView = backdropView,
-            onSyncBackdrop = syncBackdropState,
-            textureView = textureView,
-            exoPlayer = exoPlayer,
-            videoAspect = videoAspect,
-            activeVideoTitle = activeVideoTitle,
-            onEnterFullscreen = { isFullscreen = true },
+            playbackStatus = playbackStatus,
             isCardMode = isCardMode,
             onCardModeChange = { isCardMode = it },
-            onOpenSettings = { showSettingsSheet = true },
-            playbackStatus = playbackStatus,
-            playbackError = playbackError,
             isCustomVideo = customVideoUri != null,
             onPickGalleryVideo = {
                 videoPickerLauncher.launch(
@@ -447,8 +499,9 @@ fun AmbientSandboxScreen() {
                 savedPlayWhenReady = true
                 customVideoUri = null
                 customVideoName = null
+                selectedBundledResId = R.raw.sample_ambient
             },
-            onUpdateVideoTitle = { customVideoName = it }
+            onDismissRequest = { showVideoSourceSheet = false }
         )
     }
 
@@ -834,18 +887,17 @@ fun PortraitSandboxView(
     exoPlayer: ExoPlayer,
     videoAspect: Float,
     activeVideoTitle: String,
+    activeBundledResId: Int?,
+    onSelectBundledVideo: (rawResId: Int, title: String) -> Unit,
     onEnterFullscreen: () -> Unit,
     onOpenSettings: () -> Unit,
-    playbackStatus: String,
     playbackError: String?,
     isCardMode: Boolean,
-    onCardModeChange: (Boolean) -> Unit,
-    isCustomVideo: Boolean,
-    onPickGalleryVideo: () -> Unit,
-    onResetToSample: () -> Unit,
     onUpdateVideoTitle: (String) -> Unit
 ) {
     var showEditTitleDialog by rememberSaveable { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
 
     if (showEditTitleDialog) {
         val defaultSampleTitle = stringResource(R.string.demo_default_video_title)
@@ -863,14 +915,14 @@ fun PortraitSandboxView(
     }
 
     Scaffold(
-        containerColor = Color(0xFF0F0F0F),
+        containerColor = Color.Black,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .padding(bottom = innerPadding.calculateBottomPadding())
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .navigationBarsPadding()
         ) {
             // STAGE CONTAINER: Houses the Ambient Backdrop and Player + Video metadata.
@@ -973,155 +1025,20 @@ fun PortraitSandboxView(
                         title = activeVideoTitle,
                         onTitleClick = { showEditTitleDialog = true }
                     )
-                }
-            }
 
-            // Suggested Videos Feed (Kurzgesagt, DECO*27 matching YouTube screenshot)
-            SuggestedVideosFeed()
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Quick Settings Access Bar at bottom of feed
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0x18FFFFFF),
-                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-                    .clickable { onOpenSettings() }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.demo_quick_settings),
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.demo_quick_settings_action),
-                        color = Color(0xFFAAAAAA),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Video Source & Demo Controls Card
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0x18FFFFFF),
-                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = stringResource(R.string.demo_video_source_title),
-                        color = Color(0xFF888888),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-
-                    // Player Presentation Mode Switch
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = stringResource(R.string.demo_player_mode_title),
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (isCardMode) stringResource(R.string.demo_player_mode_card_desc)
-                                else stringResource(R.string.demo_player_mode_edge_desc),
-                                color = Color(0xFFAAAAAA),
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
-                            )
+                    // Translucent Up Next cards sitting over the same ambient backdrop
+                    SuggestedVideosFeed(
+                        activeBundledResId = activeBundledResId,
+                        onSelectVideo = { resId, title ->
+                            onSelectBundledVideo(resId, title)
+                            scope.launch { scrollState.animateScrollTo(0) }
                         }
-                        Switch(
-                            checked = isCardMode,
-                            onCheckedChange = onCardModeChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF1E1E1E),
-                                checkedTrackColor = Color.White,
-                                checkedBorderColor = Color.Transparent,
-                                uncheckedThumbColor = Color(0xFFAAAAAA),
-                                uncheckedTrackColor = Color(0x28FFFFFF),
-                                uncheckedBorderColor = Color(0x33FFFFFF)
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Button(
-                        onClick = onPickGalleryVideo,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF0F0F0F)
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (isCustomVideo) stringResource(R.string.demo_pick_gallery_another)
-                            else stringResource(R.string.demo_pick_gallery),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    if (isCustomVideo) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = onResetToSample,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0x33FFFFFF)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.demo_return_sample),
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    FramesProcessedBadge(
-                        backdropView = backdropView,
-                        playbackStatus = playbackStatus,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
+
+                    // Generous scroll runway so the player can be scrolled completely off-screen
+                    Spacer(modifier = Modifier.height(560.dp))
                 }
             }
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
@@ -1130,12 +1047,12 @@ fun PortraitSandboxView(
  * The backdrop and texture views are shared between the portrait and fullscreen layouts, so a factory
  * may receive a view whose previous AndroidView host has not released it yet.
  */
-private fun <T : View> T.detachFromParent(): T = apply {
+internal fun <T : View> T.detachFromParent(): T = apply {
     (parent as? ViewGroup)?.removeView(this)
 }
 
 @Composable
-private fun FramesProcessedBadge(
+internal fun FramesProcessedBadge(
     backdropView: AmbientBackdropView,
     playbackStatus: String,
     modifier: Modifier = Modifier
@@ -1262,6 +1179,8 @@ fun MockYouTubeContent(
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 lineHeight = 24.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
             if (onTitleClick != null) {
@@ -1415,13 +1334,14 @@ fun MockYouTubeContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Comments Preview Card (matching YouTube screenshot)
-        Card(
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF212121)),
+        // Translucent Comments Preview Card (lit from behind by AmbientBackdropView)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0x16FFFFFF),
+            border = BorderStroke(1.dp, Color(0x24FFFFFF)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1434,7 +1354,7 @@ fun MockYouTubeContent(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.mock_comments_count),
-                        color = Color(0xFFAAAAAA),
+                        color = Color(0xAAFFFFFF),
                         fontSize = 12.sp
                     )
                 }
@@ -1442,22 +1362,27 @@ fun MockYouTubeContent(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(
                         modifier = Modifier
                             .size(24.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFB8860B)),
+                            .background(Color(0x28FFFFFF)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("💻", fontSize = 12.sp)
+                        Text(
+                            text = "A",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.mock_comment_text),
-                        color = Color(0xFFEEEEEE),
+                        color = Color(0xDDFFFFFF),
                         fontSize = 12.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1469,304 +1394,117 @@ fun MockYouTubeContent(
     }
 }
 
+private data class UpNextItem(
+    val rawResId: Int,
+    val titleRes: Int,
+    val metaRes: Int,
+    val duration: String,
+    val tintTop: Color,
+    val tintBottom: Color
+)
+
 @Composable
 fun SuggestedVideosFeed(
+    activeBundledResId: Int?,
+    onSelectVideo: (rawResId: Int, title: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val items = listOf(
+        UpNextItem(R.raw.demo_oled, R.string.feed_item_1_title, R.string.feed_item_1_meta, "0:06", Color(0x2838BDF8), Color(0x140F172A)),
+        UpNextItem(R.raw.demo_letterbox, R.string.feed_item_2_title, R.string.feed_item_2_meta, "0:06", Color(0x28A855F7), Color(0x141E1B4B)),
+        UpNextItem(R.raw.demo_flicker, R.string.feed_item_3_title, R.string.feed_item_3_meta, "0:06", Color(0x2834D399), Color(0x14064E3B)),
+        UpNextItem(R.raw.sample_ambient, R.string.feed_item_4_title, R.string.feed_item_4_meta, "0:10", Color(0x28FB923C), Color(0x14431407))
+    )
+
     Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 14.dp)
     ) {
-        // --- Kurzgesagt Video Card ---
-        // 16:9 Thumbnail: Peaceful cosmic science theme
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .background(Color(0xFF0C101A))
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
+        Text(
+            text = stringResource(R.string.feed_up_next_header),
+            color = Color(0x88FFFFFF),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+        )
 
-                // 1. Deep space gradient background
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF090D1E),
-                            Color(0xFF131A3D),
-                            Color(0xFF1C1335),
-                            Color(0xFF0A0E24)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(w, h)
-                    )
-                )
-
-                // 2. Soft pastel nebula glow clouds
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x4438BDF8), Color(0x180284C7), Color.Transparent),
-                        center = Offset(w * 0.72f, h * 0.5f),
-                        radius = w * 0.42f
-                    ),
-                    radius = w * 0.42f,
-                    center = Offset(w * 0.72f, h * 0.5f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x38818CF8), Color(0x146366F1), Color.Transparent),
-                        center = Offset(w * 0.35f, h * 0.65f),
-                        radius = w * 0.35f
-                    ),
-                    radius = w * 0.35f,
-                    center = Offset(w * 0.35f, h * 0.65f)
-                )
-
-                // 3. Delicate twinkling stars (fixed deterministic coordinates)
-                val stars = listOf(
-                    0.08f to 0.15f, 0.18f to 0.12f, 0.32f to 0.22f, 0.48f to 0.14f,
-                    0.65f to 0.12f, 0.82f to 0.18f, 0.92f to 0.28f, 0.12f to 0.48f,
-                    0.22f to 0.75f, 0.38f to 0.85f, 0.78f to 0.88f, 0.90f to 0.72f,
-                    0.52f to 0.32f, 0.85f to 0.42f, 0.05f to 0.85f, 0.42f to 0.45f
-                )
-                for ((sx, sy) in stars) {
-                    drawCircle(
-                        color = Color(0xEEFFFFFF),
-                        radius = 2.dp.toPx(),
-                        center = Offset(w * sx, h * sy)
-                    )
-                }
-
-                // 4. Stylized glowing ringed planet
-                val planetCenter = Offset(w * 0.62f, h * 0.52f)
-                val planetRadius = w * 0.16f
-
-                // Atmospheric outer halo
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x5538BDF8), Color(0x180284C7), Color.Transparent),
-                        center = planetCenter,
-                        radius = planetRadius * 1.4f
-                    ),
-                    radius = planetRadius * 1.4f,
-                    center = planetCenter
-                )
-
-                // Back half of planetary rings (behind the sphere)
-                rotate(degrees = -24f, pivot = planetCenter) {
-                    drawOval(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color(0x88FDE047),
-                                Color(0x77F59E0B),
-                                Color(0x33F59E0B)
-                            ),
-                            start = Offset(planetCenter.x - planetRadius * 2.2f, planetCenter.y),
-                            end = Offset(planetCenter.x + planetRadius * 2.2f, planetCenter.y)
-                        ),
-                        topLeft = Offset(
-                            planetCenter.x - planetRadius * 2.1f,
-                            planetCenter.y - planetRadius * 0.32f
-                        ),
-                        size = Size(planetRadius * 4.2f, planetRadius * 0.64f),
-                        style = Stroke(width = 8.dp.toPx())
-                    )
-                }
-
-                // Planet sphere with 3D spherical gradient
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0B192C)),
-                        center = Offset(
-                            planetCenter.x - planetRadius * 0.3f,
-                            planetCenter.y - planetRadius * 0.3f
-                        ),
-                        radius = planetRadius * 1.2f
-                    ),
-                    radius = planetRadius,
-                    center = planetCenter
-                )
-
-                // Front arc of planetary rings (in front of the sphere)
-                rotate(degrees = -24f, pivot = planetCenter) {
-                    drawArc(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xEEFDE047),
-                                Color(0xDDF59E0B),
-                                Color(0x88F59E0B)
-                            ),
-                            start = Offset(planetCenter.x - planetRadius * 2.2f, planetCenter.y),
-                            end = Offset(planetCenter.x + planetRadius * 2.2f, planetCenter.y)
-                        ),
-                        startAngle = 0f,
-                        sweepAngle = 180f,
-                        useCenter = false,
-                        topLeft = Offset(
-                            planetCenter.x - planetRadius * 2.1f,
-                            planetCenter.y - planetRadius * 0.32f
-                        ),
-                        size = Size(planetRadius * 4.2f, planetRadius * 0.64f),
-                        style = Stroke(width = 8.dp.toPx())
-                    )
-                }
-
-                // Small orbiting moon
-                val moonCenter = Offset(
-                    planetCenter.x - planetRadius * 1.35f,
-                    planetCenter.y - planetRadius * 0.8f
-                )
-                drawCircle(
-                    color = Color(0xFFE2E8F0),
-                    radius = 5.dp.toPx(),
-                    center = moonCenter
-                )
-            }
-
-            // Headline "WHAT IF?" badge across top-left of thumbnail
+        items.forEach { item ->
+            val isSelected = activeBundledResId == item.rawResId
+            val titleText = stringResource(item.titleRes)
             Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = Color(0x99000000),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp)
+                onClick = { onSelectVideo(item.rawResId, titleText) },
+                shape = RoundedCornerShape(16.dp),
+                color = if (isSelected) Color(0x24FFFFFF) else Color(0x12FFFFFF),
+                border = BorderStroke(
+                    width = if (isSelected) 1.5.dp else 1.dp,
+                    color = if (isSelected) Color(0x99FFFFFF) else Color(0x1EFFFFFF)
+                ),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = stringResource(R.string.feed_kurzgesagt_thumb_headline),
-                    color = Color(0xFFFFEB3B),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp)
+                ) {
+                    // Minimal translucent 16:9 thumbnail placeholder
+                    Box(
+                        modifier = Modifier
+                            .width(116.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Brush.linearGradient(listOf(item.tintTop, item.tintBottom)))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = if (isSelected) Color.White else Color(0x66FFFFFF),
+                            modifier = Modifier
+                                .size(22.dp)
+                                .align(Alignment.Center)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xAA000000),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(5.dp)
+                        ) {
+                            Text(
+                                text = item.duration,
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
 
-            // Duration badge in bottom right ("11:24")
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = Color(0xDD000000),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-            ) {
-                Text(
-                    text = "11:24",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                )
-            }
-        }
+                    Spacer(modifier = Modifier.width(12.dp))
 
-        // Kurzgesagt Channel info & title row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            // Kurzgesagt Earth avatar
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF0D47A1)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("🌍", fontSize = 16.sp)
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.feed_kurzgesagt_title),
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    lineHeight = 18.sp,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.feed_kurzgesagt_meta),
-                    color = Color(0xFFAAAAAA),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            IconButton(onClick = {}, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.feed_more_options),
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // --- DECO*27 Card Snippet ---
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF212121))
-                    .border(BorderStroke(1.dp, Color(0xFF444444)), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("27", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "DECO*27",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("♪", color = Color(0xFFAAAAAA), fontSize = 12.sp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        stringResource(R.string.feed_deco_meta),
-                        color = Color(0xFFAAAAAA),
-                        fontSize = 12.sp
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = titleText,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            lineHeight = 18.sp,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(item.metaRes),
+                            color = Color(0x99FFFFFF),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "かわいいデコミクたちのPOP UP PARADEが...",
-                    color = Color(0xFFDDDDDD),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            IconButton(onClick = {}, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.feed_more_options),
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
     }

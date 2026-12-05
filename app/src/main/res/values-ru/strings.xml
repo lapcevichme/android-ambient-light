@@ -11,6 +11,22 @@
     <string name="demo_pick_gallery">Выбрать видео из галереи</string>
     <string name="demo_pick_gallery_another">Выбрать другое видео из галереи</string>
     <string name="demo_return_sample">Вернуться к тестовому видео</string>
+    <string name="demo_switch_scene_black">Сменить локацию: чёрный фон</string>
+    <string name="demo_switch_scene_youtube">Сменить локацию: интерфейс YouTube</string>
+    <string name="scene_youtube">Лента</string>
+    <string name="scene_black">Студия</string>
+    <string name="scene_pip">PiP</string>
+    <string name="scene_pip_hint">Подвигай плеер к карточкам — проверь прозрачность</string>
+    <string name="scene_pip_mat_glass">Стекло</string>
+    <string name="scene_pip_mat_glass_sub">7% прозрачн.</string>
+    <string name="scene_pip_mat_frosted">Матовая</string>
+    <string name="scene_pip_mat_frosted_sub">16% плотн.</string>
+    <string name="scene_pip_mat_solid">Глухая</string>
+    <string name="scene_pip_mat_solid_sub">100% фон</string>
+    <string name="scene_pip_mat_text">Текст и иконки</string>
+    <string name="scene_pip_mat_text_sub">Без подложки</string>
+    <string name="scene_bg_label">Фон</string>
+    <string name="demo_video_source_desc">Источник видео</string>
     <string name="demo_exit_fullscreen">← Выход из полноэкранного</string>
     <string name="demo_fullscreen_badge">%1$s • Полноэкранный режим с подсветкой</string>
     <string name="demo_ambient_label">Подсветка:</string>
@@ -23,11 +39,16 @@
     <string name="demo_sample_offline">Оффлайн демо (Цвета + Letterbox)</string>
     <string name="demo_default_video_title">Тестовое видео Ambient Light</string>
 
-    <!-- Feed Mock Strings -->
-    <string name="feed_kurzgesagt_thumb_headline">ЧТО ЕСЛИ?</string>
-    <string name="feed_kurzgesagt_title">Что если бы у Земли были кольца? – Загадки Вселенной</string>
-    <string name="feed_kurzgesagt_meta">Kurzgesagt – In a Nutshell • 14 млн • 1 неделю назад</string>
-    <string name="feed_deco_meta">5 дней назад</string>
+    <!-- Up Next Feed Strings -->
+    <string name="feed_up_next_header">ДАЛЕЕ</string>
+    <string name="feed_item_1_title">Тёмные переходы и контраст OLED</string>
+    <string name="feed_item_1_meta">Ambient Lab • 4K HDR</string>
+    <string name="feed_item_2_title">Киноформат 21:9 и обрезка полос</string>
+    <string name="feed_item_2_meta">Ambient Lab • Letterbox</string>
+    <string name="feed_item_3_title">Плавное движение и анти-мерцание</string>
+    <string name="feed_item_3_meta">⚠ Мерцание • Temporal Filter</string>
+    <string name="feed_item_4_title">Разбор AGSL-шейдера в реальном времени</string>
+    <string name="feed_item_4_meta">Ambient Lab • Android 13+</string>
     <string name="feed_more_options">Опции</string>
 
     <!-- Mock Channel and Video Metadata -->
@@ -45,7 +66,7 @@
     <string name="mock_more_options">Ещё</string>
     <string name="mock_comments_title">Комментарии</string>
     <string name="mock_comments_count">5 тыс.</string>
-    <string name="mock_comment_text">Пролистайте вниз, чтобы выбрать своё видео</string>
+    <string name="mock_comment_text">Нажми иконку видеотеки на нижней панели, чтобы открыть своё видео</string>
 
     <!-- Demo Status and Playback Messages -->
     <string name="demo_frames_processed">%1$s • Обработано кадров: %2$d</string>

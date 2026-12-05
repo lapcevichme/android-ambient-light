@@ -11,6 +11,22 @@
     <string name="demo_pick_gallery">Choose video from gallery</string>
     <string name="demo_pick_gallery_another">Choose another video from gallery</string>
     <string name="demo_return_sample">Return to offline test video</string>
+    <string name="demo_switch_scene_black">Switch scene: pure black</string>
+    <string name="demo_switch_scene_youtube">Switch scene: YouTube UI</string>
+    <string name="scene_youtube">Feed</string>
+    <string name="scene_black">Stage</string>
+    <string name="scene_pip">PiP</string>
+    <string name="scene_pip_hint">Drag player near cards to test translucency</string>
+    <string name="scene_pip_mat_glass">Clear glass</string>
+    <string name="scene_pip_mat_glass_sub">7% fill</string>
+    <string name="scene_pip_mat_frosted">Frosted</string>
+    <string name="scene_pip_mat_frosted_sub">16% fill</string>
+    <string name="scene_pip_mat_solid">Opaque</string>
+    <string name="scene_pip_mat_solid_sub">100% solid</string>
+    <string name="scene_pip_mat_text">Text &amp; Icons</string>
+    <string name="scene_pip_mat_text_sub">No backing</string>
+    <string name="scene_bg_label">Backdrop</string>
+    <string name="demo_video_source_desc">Video source</string>
     <string name="demo_exit_fullscreen">← Exit fullscreen</string>
     <string name="demo_fullscreen_badge">%1$s • Fullscreen ambient light mode</string>
     <string name="demo_ambient_label">Ambient light:</string>
@@ -23,11 +39,16 @@
     <string name="demo_sample_offline">Offline demo (Colors + Letterbox)</string>
     <string name="demo_default_video_title">Ambient Light Test Video</string>
 
-    <!-- Feed Mock Strings -->
-    <string name="feed_kurzgesagt_thumb_headline">WHAT IF?</string>
-    <string name="feed_kurzgesagt_title">What If Earth Had Rings? – Exploring The Universe</string>
-    <string name="feed_kurzgesagt_meta">Kurzgesagt – In a Nutshell • 14M views • 1 week ago</string>
-    <string name="feed_deco_meta">5 days ago</string>
+    <!-- Up Next Feed Strings -->
+    <string name="feed_up_next_header">UP NEXT</string>
+    <string name="feed_item_1_title">OLED Dark Transitions &amp; Contrast</string>
+    <string name="feed_item_1_meta">Ambient Lab • 4K HDR</string>
+    <string name="feed_item_2_title">Cinematic 21:9 Letterbox Crop</string>
+    <string name="feed_item_2_meta">Ambient Lab • Aspect Ratio</string>
+    <string name="feed_item_3_title">60 FPS Smooth Motion &amp; Flicker</string>
+    <string name="feed_item_3_meta">⚠ Flash warning • Temporal Filter</string>
+    <string name="feed_item_4_title">Real-time AGSL Shader Breakdown</string>
+    <string name="feed_item_4_meta">Ambient Lab • Android 13+</string>
     <string name="feed_more_options">Options</string>
 
     <!-- Mock Channel and Video Metadata -->
@@ -45,7 +66,7 @@
     <string name="mock_more_options">More</string>
     <string name="mock_comments_title">Comments</string>
     <string name="mock_comments_count">5K</string>
-    <string name="mock_comment_text">Scroll to bottom to select your video</string>
+    <string name="mock_comment_text">Tap the video library button below to test with your own gallery clip</string>
 
     <!-- Demo Status and Playback Messages -->
     <string name="demo_frames_processed">%1$s • Frames processed: %2$d</string>
