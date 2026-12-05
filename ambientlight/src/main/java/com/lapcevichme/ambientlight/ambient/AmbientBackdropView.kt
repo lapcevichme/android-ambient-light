@@ -45,7 +45,12 @@ class AmbientBackdropView @JvmOverloads constructor(
     // Fallback drawing structures for legacy Android (API 24-32), allocated lazily only when needed
     private val fallbackBufferWidth = 32
     private val fallbackBufferHeight = 32
-    private var fallbackBuffer: Bitmap? = null
+    // Ping-pong pair of Bitmaps so RenderThread can safely draw the previous buffer while UI writes the next
+    private val fallbackBuffers = arrayOfNulls<Bitmap>(2)
+    private var fallbackBufferIndex = 0
+    private var fallbackDisplayBuffer: Bitmap? = null
+    private var fallbackBufferDirty = false
+    private var fallbackColorMatrixDirty = false
     private val fallbackPixels by lazy { IntArray(fallbackBufferWidth * fallbackBufferHeight) }
     private val fallbackBlurTemp by lazy { IntArray(fallbackBufferWidth * fallbackBufferHeight) }
     private var fallbackFramePixels = IntArray(0)
@@ -66,6 +71,9 @@ class AmbientBackdropView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
+            if (value) {
+                captureAttachedFrame()
+            }
             postInvalidateOnAnimation()
         }
 
@@ -303,9 +311,14 @@ class AmbientBackdropView @JvmOverloads constructor(
         val playerHeight = if (hasVideoPosition) lastPixelBottom - lastPixelTop else height.toFloat()
         // Kroos: blurPx = blur2 * (projectorHeight / 512) * 1.275 ≈ 0.0025 * blur2 * height (CSS blur = sigma).
         // RenderEffect takes a radius and converts it with sigma = 0.57735 * radius + 0.5, so invert that.
-        val sigma = 0.0025f * blur * playerHeight.coerceAtLeast(0f)
+        val safeBlur = if (blur.isFinite()) blur.coerceAtLeast(0f) else 0f
+        val sigma = 0.0025f * safeBlur * playerHeight.coerceAtLeast(0f)
         val rawRadius = if (sigma > 0.5f) (sigma - 0.5f) / 0.57735f else 0f
-        val targetRadius = if (rawRadius > 1f) rawRadius else 0f
+        val targetRadius = if (rawRadius.isFinite() && rawRadius > 1f) {
+            rawRadius.coerceAtMost(MAX_BLUR_RADIUS)
+        } else {
+            0f
+        }
         val sameEnabledState = (targetRadius > 0f) == (appliedBlurRadius > 0f)
         if (sameEnabledState && kotlin.math.abs(targetRadius - appliedBlurRadius) < 0.5f) return
         appliedBlurRadius = targetRadius
@@ -425,10 +438,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
 
         val frameListener: (TextureView) -> Unit = { view ->
-            if (isAmbientEnabled && isAttachedToWindow && isShown && view.isAvailable) {
-                view.getBitmap(buffer)
-                processFrame(buffer)
-            }
+            captureFrameFrom(view, buffer)
         }
         attachedFrameListener = frameListener
         textureView.onFrameUpdatedListener = frameListener
@@ -453,6 +463,19 @@ class AmbientBackdropView @JvmOverloads constructor(
             observedViewTreeObserver = vto
         }
         listenersRegistered = true
+    }
+
+    private fun captureAttachedFrame() {
+        val view = attachedTextureViewRef?.get() ?: return
+        val buffer = attachedFrameBuffer ?: return
+        captureFrameFrom(view, buffer)
+    }
+
+    private fun captureFrameFrom(view: TextureView, buffer: Bitmap) {
+        if (isAmbientEnabled && isAttachedToWindow && isShown && view.isAvailable) {
+            view.getBitmap(buffer)
+            processFrame(buffer)
+        }
     }
 
     private fun unregisterAttachedListeners() {
@@ -551,16 +574,20 @@ class AmbientBackdropView @JvmOverloads constructor(
         refreshFallbackBuffer()
     }
 
-    /** Re-projects the last frame after geometry/parameter changes (e.g. while paused). */
+    /** Marks the fallback buffer dirty so it is re-projected once before the next draw (e.g. while paused). */
     private fun refreshFallbackBuffer() {
         if (suppressUpdates) return
         if (ambientShader == null && hasValidFrame) {
-            renderFallbackBuffer()
+            fallbackBufferDirty = true
         }
     }
 
     private fun updateFallbackColorMatrix() {
         if (suppressUpdates) return
+        fallbackColorMatrixDirty = true
+    }
+
+    private fun applyFallbackColorMatrix() {
         fallbackColorMatrix.reset()
 
         // 1. Contrast (centered at 128)
@@ -615,7 +642,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     private fun processFallbackFrame(smoothed: Bitmap, crop: CropBounds) {
         fallbackLastFrame = smoothed
         fallbackLastCrop = crop
-        renderFallbackBuffer()
+        fallbackBufferDirty = true
     }
 
     /**
@@ -682,10 +709,12 @@ class AmbientBackdropView @JvmOverloads constructor(
         repeat(blurPasses) {
             fastBoxBlur(fallbackPixels, fallbackBlurTemp, bw, bh)
         }
-        val buffer = fallbackBuffer ?: createBitmap(bw, bh).also {
-            fallbackBuffer = it
+        val buffer = fallbackBuffers[fallbackBufferIndex] ?: createBitmap(bw, bh).also {
+            fallbackBuffers[fallbackBufferIndex] = it
         }
+        fallbackBufferIndex = fallbackBufferIndex xor 1
         buffer.setPixels(fallbackPixels, 0, bw, 0, 0, bw, bh)
+        fallbackDisplayBuffer = buffer
     }
 
     /**
@@ -911,6 +940,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         ambientShader?.updateCrop(zeroCrop)
         fallbackLastFrame = null
         fallbackLastCrop = zeroCrop
+        fallbackBufferDirty = false
+        fallbackDisplayBuffer = null
         hasComputedAverage = false
         reportedColor = Color.TRANSPARENT
         hasValidFrame = false
@@ -981,7 +1012,15 @@ class AmbientBackdropView @JvmOverloads constructor(
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shaderPaint)
         } else {
-            val buffer = fallbackBuffer
+            if (fallbackBufferDirty) {
+                fallbackBufferDirty = false
+                renderFallbackBuffer()
+            }
+            if (fallbackColorMatrixDirty) {
+                fallbackColorMatrixDirty = false
+                applyFallbackColorMatrix()
+            }
+            val buffer = fallbackDisplayBuffer
             if (buffer != null && fallbackDstRect.width() > 0f && fallbackDstRect.height() > 0f) {
                 canvas.drawBitmap(buffer, null, fallbackDstRect, fallbackPaint)
             }
@@ -1054,5 +1093,9 @@ class AmbientBackdropView @JvmOverloads constructor(
                 override fun newArray(size: Int): Array<SavedState?> = arrayOfNulls(size)
             }
         }
+    }
+
+    private companion object {
+        const val MAX_BLUR_RADIUS = 500f
     }
 }

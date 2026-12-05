@@ -414,7 +414,7 @@ fun AmbientSettingsContent(
                 // Blur Radius
                 AmbientSliderItem(
                     label = stringResource(R.string.ambient_blur),
-                    valueText = "${blur.toInt()}%",
+                    valueText = "${blur.roundToInt()}%",
                     value = blur,
                     onValueChange = onBlurChange,
                     valueRange = 0f..100f,
@@ -424,7 +424,7 @@ fun AmbientSettingsContent(
                 // Brightness
                 AmbientSliderItem(
                     label = stringResource(R.string.ambient_brightness),
-                    valueText = "${(brightness * 100).toInt()}%",
+                    valueText = "${(brightness * 100).roundToInt()}%",
                     value = brightness,
                     onValueChange = onBrightnessChange,
                     valueRange = 0f..2.0f,
@@ -434,7 +434,7 @@ fun AmbientSettingsContent(
                 // Vibrance
                 AmbientSliderItem(
                     label = stringResource(R.string.ambient_vibrance),
-                    valueText = "${(vibrance * 100).toInt()}%",
+                    valueText = "${(vibrance * 100).roundToInt()}%",
                     value = vibrance,
                     onValueChange = onVibranceChange,
                     valueRange = 0f..1f,
@@ -454,7 +454,7 @@ fun AmbientSettingsContent(
                 // Edge Size
                 AmbientSliderItem(
                     label = stringResource(R.string.ambient_edge_size),
-                    valueText = "${(edgeSize * 100).toInt()}%",
+                    valueText = "${(edgeSize * 100).roundToInt()}%",
                     value = edgeSize,
                     onValueChange = onEdgeSizeChange,
                     valueRange = 0f..0.50f,
@@ -568,7 +568,7 @@ fun AmbientSettingsContent(
 
                         AmbientSliderItem(
                             label = stringResource(R.string.ambient_contrast),
-                            valueText = "${(contrast * 100).toInt()}%",
+                            valueText = "${(contrast * 100).roundToInt()}%",
                             value = contrast,
                             onValueChange = onContrastChange,
                             valueRange = 0.5f..1.5f,
@@ -617,7 +617,7 @@ fun AmbientSettingsContent(
 
                         AmbientSliderItem(
                             label = stringResource(R.string.ambient_fade_start),
-                            valueText = "${(fadeStart * 100).toInt()}%",
+                            valueText = "${(fadeStart * 100).roundToInt()}%",
                             value = fadeStart,
                             onValueChange = onFadeStartChange,
                             valueRange = 0.0f..0.40f,
@@ -626,7 +626,7 @@ fun AmbientSettingsContent(
 
                         AmbientSliderItem(
                             label = stringResource(R.string.ambient_fade_curve),
-                            valueText = "${fadeCurve.toInt()}",
+                            valueText = "${fadeCurve.roundToInt()}",
                             value = fadeCurve,
                             onValueChange = onFadeCurveChange,
                             valueRange = 10f..70f,

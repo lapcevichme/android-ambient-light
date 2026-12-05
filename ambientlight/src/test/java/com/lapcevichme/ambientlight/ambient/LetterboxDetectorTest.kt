@@ -178,4 +178,27 @@ class LetterboxDetectorTest {
         assertEquals(0f, after.top, 0.001f)
         assertEquals(0f, after.bottom, 0.001f)
     }
+
+    @Test
+    fun mediumDownsample64x48_samplesAllOuterEdgesWithoutTruncation() {
+        val detector = LetterboxDetector()
+        val w = 64
+        val h = 48
+        val barWidth = 8
+        val pixels = IntArray(w * h) { argb(0, 0, 0) }
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in barWidth until (w - barWidth)) {
+                pixels[row + x] = argb(200, 140, 90)
+            }
+        }
+        var bounds = CropBounds()
+        for (i in 0 until 50) {
+            bounds = detector.detectPixels(pixels, w, h, i * 33L)
+        }
+        assertEquals(barWidth.toFloat() / w, bounds.left, 0.03f)
+        assertEquals(barWidth.toFloat() / w, bounds.right, 0.03f)
+        assertEquals(0f, bounds.top, 0.001f)
+        assertEquals(0f, bounds.bottom, 0.001f)
+    }
 }

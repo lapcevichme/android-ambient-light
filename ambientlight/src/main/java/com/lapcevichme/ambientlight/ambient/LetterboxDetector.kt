@@ -384,7 +384,7 @@ internal class LetterboxDetector(
         val far0 = (primaryLen - 1 - near0).coerceAtLeast(0)
         val linesPrimary = intArrayOf(near0, near1, far1, far0)
 
-        val step = (crossLen / 28).coerceAtLeast(1)
+        val step = ceil(crossLen / 28f).toInt().coerceAtLeast(1)
         val margin = (step * 2).coerceAtMost(crossLen / 4)
 
         var count = 0
