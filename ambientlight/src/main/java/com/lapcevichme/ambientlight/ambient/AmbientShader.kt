@@ -88,7 +88,8 @@ internal class AmbientShader : AmbientShaderDelegate {
             float a = 1.0 + 5.0 * (1.0 - abs(v));
             float y = a * a - x * ((a * a - 1.0) / (a * a)) - (a - x / a) * (a - x / a);
             float d = y - x;
-            y = min(1.0, x + d * 5.0);
+            // Smoothly taper to identity near v = 0 to avoid a discontinuity jump when leaving 0.0
+            y = min(1.0, x + d * 5.0 * smoothstep(0.0, 0.15, abs(v)));
             return (v >= 0.0) ? y : (1.0 - y);
         }
 
@@ -123,8 +124,12 @@ internal class AmbientShader : AmbientShaderDelegate {
                 // Isotropic distance falloff in physical pixels (rounded around corners)
                 falloff = glowFalloff(length(max(abs(offsetPx) - halfPx, float2(0.0))), maxDistPx);
             }
-            float2 textureUV = clamp(cropOffset + (clamp(q, -1.0, 1.0) * 0.5 + 0.5) * cropScale, float2(0.0), float2(1.0));
-            return half4(videoTexture.eval(textureUV * uTextureResolution).rgb, falloff);
+            // Inset by 0.5 texel so bilinear filtering never bleeds black letterbox/pillarbox bars into the edge
+            float2 minPx = cropOffset * uTextureResolution + 0.5;
+            float2 maxPx = (cropOffset + cropScale) * uTextureResolution - 0.5;
+            float2 samplePx = mix(minPx, maxPx, clamp(q, -1.0, 1.0) * 0.5 + 0.5);
+            samplePx = clamp(samplePx, min(minPx, maxPx), max(minPx, maxPx));
+            return half4(videoTexture.eval(samplePx).rgb, falloff);
         }
 
         half4 main(float2 fragCoord) {
