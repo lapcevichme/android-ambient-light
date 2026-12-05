@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -193,14 +194,16 @@ fun AmbientLightContainer(
 ) {
     Box(modifier = modifier) {
         // LAYER 0: Ambient Backdrop View matching container bounds
-        AndroidView(
-            factory = {
-                (backdropView.parent as? ViewGroup)?.removeView(backdropView)
-                backdropView
-            },
-            update = { view -> state.applyTo(view) },
-            modifier = Modifier.matchParentSize()
-        )
+        key(backdropView) {
+            AndroidView(
+                factory = {
+                    (backdropView.parent as? ViewGroup)?.removeView(backdropView)
+                    backdropView
+                },
+                update = { view -> state.applyTo(view) },
+                modifier = Modifier.matchParentSize()
+            )
+        }
 
         // LAYER 1: Foreground video content and controls
         content(backdropView)

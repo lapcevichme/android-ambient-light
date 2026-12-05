@@ -425,7 +425,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
 
         val frameListener: (TextureView) -> Unit = { view ->
-            if (isAmbientEnabled && isAttachedToWindow && isShown) {
+            if (isAmbientEnabled && isAttachedToWindow && isShown && view.isAvailable) {
                 view.getBitmap(buffer)
                 processFrame(buffer)
             }
@@ -583,10 +583,10 @@ class AmbientBackdropView @JvmOverloads constructor(
             fallbackColorMatrix.postConcat(tempColorMatrix)
         }
 
-        // 3. Brightness
+        // 3. Brightness (scale alpha too when dimming < 1.0 so brightness=0 becomes transparent, not a black box)
         if (brightness != 1.0f) {
             val b = brightness.coerceAtLeast(0f)
-            tempColorMatrix.setScale(b, b, b, 1f)
+            tempColorMatrix.setScale(b, b, b, b.coerceAtMost(1f))
             fallbackColorMatrix.postConcat(tempColorMatrix)
         }
 
@@ -806,7 +806,8 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Ingests a downsampled video frame (e.g., 32x18) and executes the ambient pipeline.
      */
     fun processFrame(rawFrame: Bitmap) {
-        if (!isAmbientEnabled || rawFrame.width <= 0 || rawFrame.height <= 0) return
+        if (!isAmbientEnabled || rawFrame.isRecycled || rawFrame.width <= 0 || rawFrame.height <= 0) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && rawFrame.config == Bitmap.Config.HARDWARE) return
 
         val crop = if (isLetterboxDetectionEnabled) letterboxDetector.detect(rawFrame) else CropBounds()
         val smoothed = temporalSmoother.smooth(rawFrame)
