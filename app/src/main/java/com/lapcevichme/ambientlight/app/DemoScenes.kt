@@ -376,7 +376,9 @@ fun PureBlackSceneView(
     onEnterFullscreen: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleToolbar: () -> Unit,
-    showControls: Boolean
+    showControls: Boolean,
+    playerControlsVisible: Boolean,
+    onPlayerControlsVisibleChange: (Boolean) -> Unit
 ) {
     var bgHue by rememberSaveable { mutableFloatStateOf(0f) }
     var bgSat by rememberSaveable { mutableFloatStateOf(0f) }
@@ -458,7 +460,9 @@ fun PureBlackSceneView(
                             VideoPlayerControls(
                                 exoPlayer = exoPlayer,
                                 onEnterFullscreen = onEnterFullscreen,
-                                onOpenSettings = onOpenSettings
+                                onOpenSettings = onOpenSettings,
+                                controlsVisible = playerControlsVisible,
+                                onControlsVisibleChange = onPlayerControlsVisibleChange
                             )
                         }
                     }
@@ -569,7 +573,9 @@ fun DraggablePipSceneView(
     playbackError: String?,
     onEnterFullscreen: () -> Unit,
     onOpenSettings: () -> Unit,
-    onToggleToolbar: () -> Unit
+    onToggleToolbar: () -> Unit,
+    playerControlsVisible: Boolean,
+    onPlayerControlsVisibleChange: (Boolean) -> Unit
 ) {
     var hasDragged by remember { mutableStateOf(false) }
 
@@ -647,7 +653,9 @@ fun DraggablePipSceneView(
                 VideoPlayerControls(
                     exoPlayer = exoPlayer,
                     onEnterFullscreen = onEnterFullscreen,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    controlsVisible = playerControlsVisible,
+                    onControlsVisibleChange = onPlayerControlsVisibleChange
                 )
             }
 

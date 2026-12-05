@@ -18,6 +18,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,11 +56,13 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,8 +95,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -230,6 +239,7 @@ fun AmbientSandboxScreen() {
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showVideoSourceSheet by rememberSaveable { mutableStateOf(false) }
     var isToolbarVisible by rememberSaveable { mutableStateOf(true) }
+    var showPlayerControls by remember { mutableStateOf(false) }
     // Hoisted here: portrait scenes leave composition in fullscreen, which drops their saveable state
     var isCardMode by rememberSaveable { mutableStateOf(false) }
     var currentScene by rememberSaveable { mutableStateOf(DemoScene.YOUTUBE) }
@@ -417,64 +427,114 @@ fun AmbientSandboxScreen() {
             onOpenSettings = { showSettingsSheet = true }
         )
     } else {
-        Box(modifier = Modifier.fillMaxSize()) {
-            when (currentScene) {
-                DemoScene.YOUTUBE -> PortraitSandboxView(
-                    backdropView = backdropView,
-                    onSyncBackdrop = syncBackdropState,
-                    textureView = textureView,
-                    exoPlayer = exoPlayer,
-                    videoAspect = videoAspect,
-                    activeVideoTitle = activeVideoTitle,
-                    activeBundledResId = if (customVideoUri == null) selectedBundledResId else null,
-                    onSelectBundledVideo = { resId, title ->
-                        savedPositionMs = 0L
-                        savedPlayWhenReady = true
-                        customVideoUri = null
-                        customVideoName = title
-                        selectedBundledResId = resId
-                    },
-                    onEnterFullscreen = { isFullscreen = true },
-                    isCardMode = isCardMode,
-                    onOpenSettings = { showSettingsSheet = true },
-                    playbackError = playbackError,
-                    onUpdateVideoTitle = { customVideoName = it }
-                )
+        val sceneAlpha = remember { Animatable(1f) }
+        val sceneOffsetX = remember { Animatable(0f) }
+        val slideDistancePx = with(LocalDensity.current) { 36.dp.toPx() }
+        var displayedScene by rememberSaveable { mutableStateOf(currentScene) }
 
-                DemoScene.BLACK -> PureBlackSceneView(
-                    backdropView = backdropView,
-                    onSyncBackdrop = syncBackdropState,
-                    textureView = textureView,
-                    exoPlayer = exoPlayer,
-                    videoAspect = videoAspect,
-                    isCardMode = isCardMode,
-                    playbackError = playbackError,
-                    onEnterFullscreen = { isFullscreen = true },
-                    onOpenSettings = { showSettingsSheet = true },
-                    onToggleToolbar = { isToolbarVisible = !isToolbarVisible },
-                    showControls = isToolbarVisible
-                )
+        val switchSceneAnimated: (DemoScene) -> Unit = { target ->
+            if (target != currentScene) {
+                val dir = if (target.ordinal > currentScene.ordinal) 1f else -1f
+                currentScene = target
+                isToolbarVisible = true
+                coroutineScope.launch {
+                    val outAlpha = launch {
+                        sceneAlpha.animateTo(0f, tween(90, easing = FastOutLinearInEasing))
+                    }
+                    val outSlide = launch {
+                        sceneOffsetX.animateTo(-dir * slideDistancePx, tween(90, easing = FastOutLinearInEasing))
+                    }
+                    outAlpha.join()
+                    outSlide.join()
 
-                DemoScene.PIP -> DraggablePipSceneView(
-                    backdropView = backdropView,
-                    onSyncBackdrop = syncBackdropState,
-                    textureView = textureView,
-                    exoPlayer = exoPlayer,
-                    videoAspect = videoAspect,
-                    playbackError = playbackError,
-                    onEnterFullscreen = { isFullscreen = true },
-                    onOpenSettings = { showSettingsSheet = true },
-                    onToggleToolbar = { isToolbarVisible = !isToolbarVisible }
-                )
+                    // Swap scenes while alpha == 0 so TextureView/BackdropView reparenting is invisible
+                    displayedScene = target
+                    sceneOffsetX.snapTo(dir * slideDistancePx)
+
+                    launch {
+                        sceneAlpha.animateTo(1f, tween(180, easing = LinearOutSlowInEasing))
+                    }
+                    launch {
+                        sceneOffsetX.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = sceneAlpha.value
+                        translationX = sceneOffsetX.value
+                    }
+            ) {
+                when (displayedScene) {
+                    DemoScene.YOUTUBE -> PortraitSandboxView(
+                        backdropView = backdropView,
+                        onSyncBackdrop = syncBackdropState,
+                        textureView = textureView,
+                        exoPlayer = exoPlayer,
+                        videoAspect = videoAspect,
+                        activeVideoTitle = activeVideoTitle,
+                        activeBundledResId = if (customVideoUri == null) selectedBundledResId else null,
+                        onSelectBundledVideo = { resId, title ->
+                            savedPositionMs = 0L
+                            savedPlayWhenReady = true
+                            customVideoUri = null
+                            customVideoName = title
+                            selectedBundledResId = resId
+                        },
+                        onEnterFullscreen = { isFullscreen = true },
+                        isCardMode = isCardMode,
+                        onOpenSettings = { showSettingsSheet = true },
+                        playbackError = playbackError,
+                        onUpdateVideoTitle = { customVideoName = it },
+                        controlsVisible = showPlayerControls,
+                        onControlsVisibleChange = { showPlayerControls = it }
+                    )
+
+                    DemoScene.BLACK -> PureBlackSceneView(
+                        backdropView = backdropView,
+                        onSyncBackdrop = syncBackdropState,
+                        textureView = textureView,
+                        exoPlayer = exoPlayer,
+                        videoAspect = videoAspect,
+                        isCardMode = isCardMode,
+                        playbackError = playbackError,
+                        onEnterFullscreen = { isFullscreen = true },
+                        onOpenSettings = { showSettingsSheet = true },
+                        onToggleToolbar = { isToolbarVisible = !isToolbarVisible },
+                        showControls = isToolbarVisible,
+                        playerControlsVisible = showPlayerControls,
+                        onPlayerControlsVisibleChange = { showPlayerControls = it }
+                    )
+
+                    DemoScene.PIP -> DraggablePipSceneView(
+                        backdropView = backdropView,
+                        onSyncBackdrop = syncBackdropState,
+                        textureView = textureView,
+                        exoPlayer = exoPlayer,
+                        videoAspect = videoAspect,
+                        playbackError = playbackError,
+                        onEnterFullscreen = { isFullscreen = true },
+                        onOpenSettings = { showSettingsSheet = true },
+                        onToggleToolbar = { isToolbarVisible = !isToolbarVisible },
+                        playerControlsVisible = showPlayerControls,
+                        onPlayerControlsVisibleChange = { showPlayerControls = it }
+                    )
+                }
             }
 
             ExpressiveFloatingToolbar(
                 currentScene = currentScene,
                 visible = if (currentScene == DemoScene.YOUTUBE) true else isToolbarVisible,
-                onSelectScene = { scene ->
-                    currentScene = scene
-                    isToolbarVisible = true
-                },
+                onSelectScene = switchSceneAnimated,
                 onOpenVideoSource = { showVideoSourceSheet = true },
                 onOpenSettings = { showSettingsSheet = true },
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -530,7 +590,12 @@ private fun formatTimeMs(millis: Long): String {
 fun VideoPlayerControls(
     exoPlayer: ExoPlayer,
     modifier: Modifier = Modifier,
+    isFullscreen: Boolean = false,
+    videoTitle: String? = null,
+    isAmbientEnabled: Boolean? = null,
+    onToggleAmbient: ((Boolean) -> Unit)? = null,
     onEnterFullscreen: (() -> Unit)? = null,
+    onExitFullscreen: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     controlsVisible: Boolean? = null,
     onControlsVisibleChange: ((Boolean) -> Unit)? = null
@@ -570,6 +635,10 @@ fun VideoPlayerControls(
         }
     }
 
+    val hPadding = if (isFullscreen) 24.dp else 12.dp
+    val vPadding = if (isFullscreen) 16.dp else 8.dp
+    val fullscreenAction = if (isFullscreen) onExitFullscreen else onEnterFullscreen
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -584,30 +653,83 @@ fun VideoPlayerControls(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x55000000))
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0x99000000),
+                            0.28f to Color(0x22000000),
+                            0.72f to Color(0x22000000),
+                            1.0f to Color(0xB3000000)
+                        )
+                    )
+                    .then(if (isFullscreen) Modifier.displayCutoutPadding() else Modifier)
             ) {
-                // Top-Right: Settings Gear Button (opens Ambient Settings Sheet)
-                if (onOpenSettings != null) {
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .size(36.dp)
-                    ) {
+                // Top bar: single Row so title and trailing controls never overlap
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = hPadding, vertical = vPadding)
+                ) {
+                    if (isFullscreen && !videoTitle.isNullOrBlank()) {
+                        Text(
+                            text = videoTitle,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+
+                    if (isFullscreen && isAmbientEnabled != null && onToggleAmbient != null) {
                         Surface(
                             shape = CircleShape,
                             color = Color(0x66000000),
-                            modifier = Modifier.fillMaxSize()
+                            border = BorderStroke(1.dp, Color(0x2AFFFFFF))
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = stringResource(R.string.ambient_settings_desc),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.demo_ambient_label).trimEnd(':'),
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Switch(
+                                    checked = isAmbientEnabled,
+                                    onCheckedChange = onToggleAmbient,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color(0xFF1E1E1E),
+                                        checkedTrackColor = Color.White,
+                                        checkedBorderColor = Color.Transparent,
+                                        uncheckedThumbColor = Color(0xFFAAAAAA),
+                                        uncheckedTrackColor = Color(0x28FFFFFF),
+                                        uncheckedBorderColor = Color(0x33FFFFFF)
+                                    )
                                 )
                             }
+                        }
+                    }
+
+                    if (onOpenSettings != null) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = stringResource(R.string.ambient_settings_desc),
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
                         }
                     }
                 }
@@ -615,10 +737,11 @@ fun VideoPlayerControls(
                 // Center: Play / Pause Button
                 Surface(
                     shape = CircleShape,
-                    color = Color(0x99000000),
+                    color = Color(0x88000000),
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(if (isFullscreen) 58.dp else 48.dp)
                         .align(Alignment.Center)
+                        .clip(CircleShape)
                         .clickable {
                             if (exoPlayer.isPlaying) {
                                 exoPlayer.pause()
@@ -630,29 +753,26 @@ fun VideoPlayerControls(
                         }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        // Vector icons: the ⏸/▶ emoji render as colored emoji glyphs on many devices
                         Icon(
                             imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(if (isFullscreen) 32.dp else 26.dp)
                         )
                     }
                 }
 
-                // Bottom: Time labels + Scrubber slider + Fullscreen toggle
+                // Bottom bar: Timecode + native Fullscreen/Exit icon + Scrubber
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(start = hPadding, end = hPadding, bottom = vPadding)
                 ) {
                     val displayCurrent =
                         if (isScrubbing) scrubPositionMs.toLong() else currentPositionMs
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -663,19 +783,25 @@ fun VideoPlayerControls(
                             fontWeight = FontWeight.Medium
                         )
 
-                        if (onEnterFullscreen != null) {
-                            Button(
-                                onClick = onEnterFullscreen,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(
-                                        0x66000000
-                                    )
-                                ),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.height(28.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        if (fullscreenAction != null) {
+                            IconButton(
+                                onClick = fullscreenAction,
+                                modifier = Modifier.size(34.dp)
                             ) {
-                                Text("⛶", fontSize = 13.sp, color = Color.White)
+                                Icon(
+                                    imageVector = if (isFullscreen) {
+                                        Icons.Rounded.FullscreenExit
+                                    } else {
+                                        Icons.Rounded.Fullscreen
+                                    },
+                                    contentDescription = if (isFullscreen) {
+                                        stringResource(R.string.demo_exit_fullscreen)
+                                    } else {
+                                        null
+                                    },
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }
@@ -697,13 +823,13 @@ fun VideoPlayerControls(
                         },
                         valueRange = 0f..maxSlider,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFFFF0000), // YouTube red accent
-                            activeTrackColor = Color(0xFFFF0000),
-                            inactiveTrackColor = Color(0x55FFFFFF)
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color(0x44FFFFFF)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(26.dp)
+                            .height(24.dp)
                     )
                 }
             }
@@ -734,7 +860,6 @@ fun FullscreenLandscapePlayer(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable { showControls = !showControls }
     ) {
         // LAYER 0: Ambient Backdrop fills the full landscape display (including letterbox/pillarbox bars)
         AndroidView(
@@ -745,12 +870,11 @@ fun FullscreenLandscapePlayer(
             modifier = Modifier.fillMaxSize()
         )
 
-        // LAYER 1: Centered video at its real aspect ratio (sitting seamlessly flush on the ambient backdrop)
+        // LAYER 1: Centered video at its real aspect ratio
         Box(
             modifier = Modifier
                 .aspectRatio(videoAspect)
                 .align(Alignment.Center)
-                .clip(RoundedCornerShape(8.dp))
                 .background(Color.Black)
         ) {
             AndroidView(
@@ -759,123 +883,21 @@ fun FullscreenLandscapePlayer(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-
-            // Overlaid controls with Scrubber and Play/Pause (shared visibility with fullscreen chrome;
-            // settings button lives in the fullscreen top bar so it never overlaps the Ambient toggle)
-            VideoPlayerControls(
-                exoPlayer = exoPlayer,
-                onEnterFullscreen = null,
-                onOpenSettings = null,
-                controlsVisible = showControls,
-                onControlsVisibleChange = { showControls = it }
-            )
         }
 
-        // Overlay Navigation Controls
-        AnimatedVisibility(
-            visible = showControls,
-            enter = fadeIn(),
-            exit = fadeOut(),
+        // LAYER 2: Native full-screen player chrome pinned to screen edges
+        VideoPlayerControls(
+            exoPlayer = exoPlayer,
+            isFullscreen = true,
+            videoTitle = videoTitle,
+            isAmbientEnabled = isEnabled,
+            onToggleAmbient = onToggleEnabled,
+            onExitFullscreen = onExitFullscreen,
+            onOpenSettings = onOpenSettings,
+            controlsVisible = showControls,
+            onControlsVisibleChange = { showControls = it },
             modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(20.dp)
-            ) {
-                // Top-Left: Exit button
-                Button(
-                    onClick = onExitFullscreen,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0x88000000)),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.align(Alignment.TopStart)
-                ) {
-                    Text(
-                        stringResource(R.string.demo_exit_fullscreen),
-                        color = Color.White,
-                        fontSize = 13.sp
-                    )
-                }
-
-                // Top-Right: Ambient Light toggle + Settings button (side-by-side so they never overlap)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.align(Alignment.TopEnd)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0x88000000),
-                        border = BorderStroke(1.dp, Color(0x33FFFFFF))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                stringResource(R.string.demo_ambient_label) + " ",
-                                color = Color.White,
-                                fontSize = 12.sp
-                            )
-                            Switch(
-                                checked = isEnabled,
-                                onCheckedChange = onToggleEnabled,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color(0xFF1E1E1E),
-                                    checkedTrackColor = Color.White,
-                                    checkedBorderColor = Color.Transparent,
-                                    uncheckedThumbColor = Color(0xFFAAAAAA),
-                                    uncheckedTrackColor = Color(0x28FFFFFF),
-                                    uncheckedBorderColor = Color(0x33FFFFFF)
-                                )
-                            )
-                        }
-                    }
-
-                    if (onOpenSettings != null) {
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0x88000000),
-                                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Settings,
-                                        contentDescription = stringResource(R.string.ambient_settings_desc),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Top-Center: Info badge (kept clear of bottom playback scrubber)
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0x77000000),
-                    border = BorderStroke(1.dp, Color(0x22FFFFFF)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 6.dp, start = 160.dp, end = 160.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.demo_fullscreen_badge, videoTitle),
-                        color = Color(0xFFEEEEEE),
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        }
+        )
     }
 }
 
@@ -893,7 +915,9 @@ fun PortraitSandboxView(
     onOpenSettings: () -> Unit,
     playbackError: String?,
     isCardMode: Boolean,
-    onUpdateVideoTitle: (String) -> Unit
+    onUpdateVideoTitle: (String) -> Unit,
+    controlsVisible: Boolean,
+    onControlsVisibleChange: (Boolean) -> Unit
 ) {
     var showEditTitleDialog by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
@@ -993,7 +1017,9 @@ fun PortraitSandboxView(
                             VideoPlayerControls(
                                 exoPlayer = exoPlayer,
                                 onEnterFullscreen = onEnterFullscreen,
-                                onOpenSettings = onOpenSettings
+                                onOpenSettings = onOpenSettings,
+                                controlsVisible = controlsVisible,
+                                onControlsVisibleChange = onControlsVisibleChange
                             )
                         }
                     }

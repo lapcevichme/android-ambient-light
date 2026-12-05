@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -208,6 +209,7 @@ fun AmbientSettingsBottomSheet(
         sheetState = sheetState,
         containerColor = colors.containerColor,
         contentColor = colors.contentColor,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
@@ -312,11 +314,9 @@ fun AmbientSettingsContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(bottom = 24.dp)
     ) {
-        // Header
+        // Fixed Header (dragging from the header never fights verticalScroll)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -352,7 +352,15 @@ fun AmbientSettingsContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Scrollable controls body without stretch overscroll so dragging down dismisses the sheet smoothly
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState(), overscrollEffect = null)
+                .padding(bottom = 24.dp)
+        ) {
 
         // Main Ambient Toggle Card
         Surface(
@@ -647,6 +655,7 @@ fun AmbientSettingsContent(
             ) {
                 Text(stringResource(R.string.ambient_reset_defaults), color = colors.secondaryContentColor, fontSize = 12.sp)
             }
+        }
         }
     }
 }
