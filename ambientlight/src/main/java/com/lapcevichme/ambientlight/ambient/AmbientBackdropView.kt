@@ -21,6 +21,7 @@ import android.view.View.OnLayoutChangeListener
 import android.view.ViewTreeObserver
 import androidx.annotation.MainThread
 import androidx.annotation.RequiresApi
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.createBitmap
 import com.lapcevichme.ambientlight.R
@@ -309,6 +310,21 @@ class AmbientBackdropView @JvmOverloads constructor(
             // WORKAROUND: Fall back to scaled bitmap path if GPU driver fails AGSL compilation
             ambientShader = null
         }
+    }
+
+    /**
+     * Forces the legacy CPU fallback path (API 24-32) so instrumentation tests on API 33+
+     * devices can verify fallback projection, ColorMatrix brightness, and OLED suppression.
+     */
+    @VisibleForTesting
+    internal fun disableShaderForTesting() {
+        ambientShader = null
+        shaderPaint.shader = null
+        updateFallbackGeometry()
+        updateFallbackColorMatrix()
+        updateFallbackAlpha()
+        refreshFallbackBuffer()
+        postInvalidateOnAnimation()
     }
 
     private var appliedBlurRadius = -1f
