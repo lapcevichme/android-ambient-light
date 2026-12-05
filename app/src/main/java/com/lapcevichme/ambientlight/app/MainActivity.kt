@@ -309,18 +309,41 @@ fun AmbientSandboxScreen() {
     }
 
     DisposableEffect(exoPlayer) {
+        fun updatePlaybackStatus() {
+            playbackStatusRes = when (exoPlayer.playbackState) {
+                Player.STATE_IDLE -> R.string.demo_status_stopped
+                Player.STATE_BUFFERING -> R.string.demo_status_buffering
+                Player.STATE_READY -> if (exoPlayer.playWhenReady) {
+                    R.string.demo_status_playing
+                } else {
+                    R.string.demo_status_paused
+                }
+                Player.STATE_ENDED -> R.string.demo_status_ended
+                else -> R.string.demo_status_stopped
+            }
+        }
+
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                playbackStatusRes = when (playbackState) {
-                    Player.STATE_IDLE -> R.string.demo_status_stopped
-                    Player.STATE_BUFFERING -> R.string.demo_status_buffering
-                    Player.STATE_READY -> R.string.demo_status_playing
-                    Player.STATE_ENDED -> R.string.demo_status_ended
-                    else -> R.string.demo_status_stopped
-                }
+                updatePlaybackStatus()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                updatePlaybackStatus()
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Fall back to bundled demo if temporary Photo Picker URI permission expired after process death
+                val isLostGalleryUri = customVideoUri != null && (
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                    )
+                if (isLostGalleryUri) {
+                    savedPositionMs = 0L
+                    customVideoName = null
+                    customVideoUri = null
+                    return
+                }
                 playbackErrorCode = error.errorCodeName
             }
 
@@ -374,11 +397,6 @@ fun AmbientSandboxScreen() {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Layout listeners from the connector cover size changes; also resync on mode switches
-    LaunchedEffect(isFullscreen, isCardMode, videoAspect) {
-        textureView.post { updateVideoCoordinates(textureView, backdropView) }
     }
 
     val syncBackdropState: (AmbientBackdropView) -> Unit = remember(ambientState) {
@@ -453,20 +471,30 @@ fun VideoPlayerControls(
     exoPlayer: ExoPlayer,
     modifier: Modifier = Modifier,
     onEnterFullscreen: (() -> Unit)? = null,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    controlsVisible: Boolean? = null,
+    onControlsVisibleChange: ((Boolean) -> Unit)? = null
 ) {
     var isPlaying by remember { mutableStateOf(exoPlayer.isPlaying) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableFloatStateOf(0f) }
-    var showControls by remember { mutableStateOf(true) }
+    var localShowControls by remember { mutableStateOf(true) }
+    val showControls = controlsVisible ?: localShowControls
+    val setShowControls: (Boolean) -> Unit = { visible ->
+        if (onControlsVisibleChange != null) {
+            onControlsVisibleChange(visible)
+        } else {
+            localShowControls = visible
+        }
+    }
 
     // Auto-hide controls after 3.5 seconds of playback
     LaunchedEffect(showControls, isPlaying, isScrubbing) {
         if (showControls && isPlaying && !isScrubbing) {
             delay(3500.milliseconds)
-            showControls = false
+            setShowControls(false)
         }
     }
 
@@ -485,7 +513,7 @@ fun VideoPlayerControls(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .clickable { showControls = !showControls }
+            .clickable { setShowControls(!showControls) }
     ) {
         AnimatedVisibility(
             visible = showControls,
@@ -670,11 +698,13 @@ fun FullscreenLandscapePlayer(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Overlaid controls with Scrubber and Play/Pause
+            // Overlaid controls with Scrubber and Play/Pause (shared visibility with fullscreen chrome)
             VideoPlayerControls(
                 exoPlayer = exoPlayer,
                 onEnterFullscreen = null,
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                controlsVisible = showControls,
+                onControlsVisibleChange = { showControls = it }
             )
         }
 
@@ -735,19 +765,21 @@ fun FullscreenLandscapePlayer(
                     }
                 }
 
-                // Bottom: Info badge
+                // Top-Center: Info badge (kept clear of bottom playback scrubber)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color(0x77000000),
                     border = BorderStroke(1.dp, Color(0x22FFFFFF)),
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 6.dp)
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp, start = 160.dp, end = 160.dp)
                 ) {
                     Text(
                         stringResource(R.string.demo_fullscreen_badge, videoTitle),
                         color = Color(0xFFEEEEEE),
                         fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
@@ -1094,32 +1126,6 @@ private fun FramesProcessedBadge(
             fontWeight = FontWeight.Medium
         )
     }
-}
-
-private fun updateVideoCoordinates(
-    videoView: View,
-    backdropView: AmbientBackdropView,
-    attemptsLeft: Int = 10
-) {
-    if (!videoView.isAttachedToWindow || !backdropView.isAttachedToWindow) return
-    if (videoView.width <= 0 || videoView.height <= 0 || backdropView.width <= 0 || backdropView.height <= 0) {
-        if (attemptsLeft > 0) {
-            videoView.post { updateVideoCoordinates(videoView, backdropView, attemptsLeft - 1) }
-        }
-        return
-    }
-    val videoLoc = IntArray(2)
-    videoView.getLocationOnScreen(videoLoc)
-
-    val backdropLoc = IntArray(2)
-    backdropView.getLocationOnScreen(backdropLoc)
-
-    val left = (videoLoc[0] - backdropLoc[0]).toFloat()
-    val top = (videoLoc[1] - backdropLoc[1]).toFloat()
-    val right = left + videoView.width.toFloat()
-    val bottom = top + videoView.height.toFloat()
-
-    backdropView.updateVideoPosition(left, top, right, bottom)
 }
 
 @Composable

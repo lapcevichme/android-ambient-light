@@ -18,6 +18,7 @@
     <string name="demo_status_stopped">Stopped</string>
     <string name="demo_status_buffering">Buffering…</string>
     <string name="demo_status_playing">Playing</string>
+    <string name="demo_status_paused">Paused</string>
     <string name="demo_status_ended">Ended</string>
     <string name="demo_sample_offline">Offline demo (Colors + Letterbox)</string>
     <string name="demo_default_video_title">Ambient Light Test Video</string>
@@ -49,7 +50,7 @@
     <!-- Demo Status and Playback Messages -->
     <string name="demo_frames_processed">%1$s • Frames processed: %2$d</string>
     <string name="demo_playback_error">Playback failure: %1$s</string>
-    <string name="demo_playback_error_hint">%1$s (enable \'Offline demo\')</string>
+    <string name="demo_playback_error_hint">%1$s (return to test video below)</string>
     <string name="gallery_video_default_name">Custom Video</string>
     <string name="ambient_settings_desc">Ambient light settings</string>
     <string name="edit_video_title">Edit Video Title</string>

@@ -18,6 +18,7 @@
     <string name="demo_status_stopped">Остановлен</string>
     <string name="demo_status_buffering">Буферизация…</string>
     <string name="demo_status_playing">Воспроизведение</string>
+    <string name="demo_status_paused">На паузе</string>
     <string name="demo_status_ended">Завершено</string>
     <string name="demo_sample_offline">Оффлайн демо (Цвета + Letterbox)</string>
     <string name="demo_default_video_title">Тестовое видео Ambient Light</string>
@@ -49,7 +50,7 @@
     <!-- Demo Status and Playback Messages -->
     <string name="demo_frames_processed">%1$s • Обработано кадров: %2$d</string>
     <string name="demo_playback_error">Сбой воспроизведения: %1$s</string>
-    <string name="demo_playback_error_hint">%1$s (включите «Оффлайн демо»)</string>
+    <string name="demo_playback_error_hint">%1$s (вернитесь к тестовому видео ниже)</string>
     <string name="gallery_video_default_name">Пользовательское видео</string>
     <string name="ambient_settings_desc">Настройки подсветки</string>
     <string name="edit_video_title">Название видео</string>
