@@ -361,6 +361,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var attachedDownsampleWidth: Int = 128
     private var attachedDownsampleHeight: Int = 72
     private var listenersRegistered = false
+    private var pendingOverwriteExisting = false
     private val videoLocation = IntArray(2)
     private val backdropLocation = IntArray(2)
 
@@ -385,6 +386,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         attachedTextureViewRef = WeakReference(textureView)
         attachedDownsampleWidth = downsampleWidth
         attachedDownsampleHeight = downsampleHeight
+        pendingOverwriteExisting = true
 
         if (isAttachedToWindow) {
             registerAttachedListeners(overwriteExisting = true)
@@ -400,11 +402,13 @@ class AmbientBackdropView @JvmOverloads constructor(
         unregisterAttachedListeners()
         attachedTextureViewRef = null
         attachedFrameBuffer = null
+        pendingOverwriteExisting = false
     }
 
     private fun registerAttachedListeners(overwriteExisting: Boolean) {
         val textureView = attachedTextureViewRef?.get() ?: return
         if (listenersRegistered) return
+        pendingOverwriteExisting = false
         if (!overwriteExisting && textureView.onFrameUpdatedListener != null &&
             textureView.onFrameUpdatedListener !== attachedFrameListener
         ) {
@@ -477,7 +481,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (attachedTextureViewRef?.get() != null) {
-            registerAttachedListeners(overwriteExisting = false)
+            registerAttachedListeners(overwriteExisting = pendingOverwriteExisting)
             syncAttachedVideoCoordinates()
             // One-shot post handles re-attach where local bounds did not change inside a moved parent
             post { syncAttachedVideoCoordinates() }
@@ -896,9 +900,12 @@ class AmbientBackdropView @JvmOverloads constructor(
     fun reset() {
         letterboxDetector.reset()
         temporalSmoother.reset()
+        val zeroCrop = CropBounds()
+        ambientShader?.updateCrop(zeroCrop)
         fallbackLastFrame = null
-        fallbackLastCrop = CropBounds()
+        fallbackLastCrop = zeroCrop
         hasComputedAverage = false
+        reportedColor = Color.TRANSPARENT
         hasValidFrame = false
         postInvalidateOnAnimation()
     }

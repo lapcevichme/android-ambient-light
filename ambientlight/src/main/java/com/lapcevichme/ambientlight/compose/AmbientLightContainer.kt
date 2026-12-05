@@ -1,6 +1,7 @@
 package com.lapcevichme.ambientlight.compose
 
 import android.annotation.SuppressLint
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -193,7 +194,10 @@ fun AmbientLightContainer(
     Box(modifier = modifier) {
         // LAYER 0: Ambient Backdrop View matching container bounds
         AndroidView(
-            factory = { backdropView },
+            factory = {
+                (backdropView.parent as? ViewGroup)?.removeView(backdropView)
+                backdropView
+            },
             update = { view -> state.applyTo(view) },
             modifier = Modifier.matchParentSize()
         )
