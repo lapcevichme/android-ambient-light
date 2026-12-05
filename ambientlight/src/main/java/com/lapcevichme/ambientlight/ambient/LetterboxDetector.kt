@@ -52,6 +52,7 @@ internal class LetterboxDetector(
         val xIndex: Int,
         val yIndex: Int,
         val certainty: Float,
+        val isTop: Boolean,
         var deviates: Boolean = false
     )
 
@@ -247,8 +248,9 @@ internal class LetterboxDetector(
 
     private fun computeXOffset(index: Int, size: Int): Float {
         if (size <= 1) return 0.5f
-        if (size == 2) return index.toFloat()
-        return (ceil(index / 2.0).toFloat() + (index % 2)) / (size - 1).toFloat()
+        val half = (size + 1) / 2
+        val slot = (index / 2) + (index % 2) * half
+        return slot.toFloat() / (size - 1).toFloat()
     }
 
     /**
@@ -503,7 +505,6 @@ internal class LetterboxDetector(
             var step = largeStep
             var wasDeviating = false
             var wasUncertain = false
-            var mostCertainEdge: EdgePoint? = null
             var detectedEdges = 0
 
             var y = ignoreEdge
@@ -519,12 +520,7 @@ internal class LetterboxDetector(
                 )
                 val limitNotReached = y < middleY - middleYOffset - 1
                 if (!limitNotReached || detectedEdges > MAX_CERTAINTY_CHECKS) {
-                    val best = mostCertainEdge
-                    if (best != null && best.certainty > MIN_CERTAINTY) {
-                        best.deviates = false
-                    } else {
-                        topEdges.add(EdgePoint(xIndex = x, yIndex = 0, certainty = 0f, deviates = true))
-                    }
+                    topEdges.add(EdgePoint(xIndex = x, yIndex = 0, certainty = 0f, isTop = true, deviates = true))
                     break
                 }
 
@@ -560,16 +556,12 @@ internal class LetterboxDetector(
                 if (certainty < SURE_CERTAINTY) {
                     wasUncertain = true
                     wasDeviating = true
-                    val candidate = EdgePoint(xIndex = x, yIndex = y, certainty = certainty, deviates = true)
-                    topEdges.add(candidate)
-                    if (mostCertainEdge == null || certainty > mostCertainEdge.certainty) {
-                        mostCertainEdge = candidate
-                    }
+                    topEdges.add(EdgePoint(xIndex = x, yIndex = y, certainty = certainty, isTop = true, deviates = true))
                     y += step
                     continue
                 }
 
-                topEdges.add(EdgePoint(xIndex = x, yIndex = y, certainty = certainty, deviates = false))
+                topEdges.add(EdgePoint(xIndex = x, yIndex = y, certainty = certainty, isTop = true, deviates = false))
                 break
             }
 
@@ -577,7 +569,6 @@ internal class LetterboxDetector(
             step = largeStep
             wasDeviating = false
             wasUncertain = false
-            mostCertainEdge = null
             detectedEdges = 0
 
             y = primaryLen - 1 - ignoreEdge
@@ -593,12 +584,7 @@ internal class LetterboxDetector(
                 )
                 val limitNotReached = y > middleY + middleYOffset
                 if (!limitNotReached || detectedEdges > MAX_CERTAINTY_CHECKS) {
-                    val best = mostCertainEdge
-                    if (best != null && best.certainty > MIN_CERTAINTY) {
-                        best.deviates = false
-                    } else {
-                        bottomEdges.add(EdgePoint(xIndex = x, yIndex = 0, certainty = 0f, deviates = true))
-                    }
+                    bottomEdges.add(EdgePoint(xIndex = x, yIndex = 0, certainty = 0f, isTop = false, deviates = true))
                     break
                 }
 
@@ -634,16 +620,12 @@ internal class LetterboxDetector(
                 if (certainty < SURE_CERTAINTY) {
                     wasUncertain = true
                     wasDeviating = true
-                    val candidate = EdgePoint(xIndex = x, yIndex = barDepth, certainty = certainty, deviates = true)
-                    bottomEdges.add(candidate)
-                    if (mostCertainEdge == null || certainty > mostCertainEdge.certainty) {
-                        mostCertainEdge = candidate
-                    }
+                    bottomEdges.add(EdgePoint(xIndex = x, yIndex = barDepth, certainty = certainty, isTop = false, deviates = true))
                     y -= step
                     continue
                 }
 
-                bottomEdges.add(EdgePoint(xIndex = x, yIndex = barDepth, certainty = certainty, deviates = false))
+                bottomEdges.add(EdgePoint(xIndex = x, yIndex = barDepth, certainty = certainty, isTop = false, deviates = false))
                 break
             }
         }
@@ -861,7 +843,8 @@ internal class LetterboxDetector(
 
         if (exceedsDeviationLimit) {
             val uncertainLower = edges.filter { it.certainty > 0.02f && it.yIndex < lowerSizeThreshold }
-            if (uncertainLower.size.toFloat() / (lineCount * 2) < 0.3f) {
+            val distinctScanlines = uncertainLower.mapTo(HashSet()) { (if (it.isTop) 1 else -1) * (it.xIndex + 1) }.size
+            if (distinctScanlines.toFloat() / (lineCount * 2) < 0.3f) {
                 return null to 0f
             }
             certainty = uncertainLower.sumOf { it.certainty.toDouble() }.toFloat() / uncertainLower.size
@@ -1037,7 +1020,6 @@ internal class LetterboxDetector(
         const val MAX_COLOR_SAMPLES = 160
 
         const val MIN_DEVIATION_SCORE = 0.25f
-        const val MIN_CERTAINTY = 0.65f
         const val SURE_CERTAINTY = 0.65f
         const val MAX_CERTAINTY_CHECKS = 3
 
