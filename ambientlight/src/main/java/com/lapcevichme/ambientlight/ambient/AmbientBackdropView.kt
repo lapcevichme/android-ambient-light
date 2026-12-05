@@ -583,10 +583,14 @@ class AmbientBackdropView @JvmOverloads constructor(
             fallbackColorMatrix.postConcat(tempColorMatrix)
         }
 
-        // 3. Brightness (scale alpha too when dimming < 1.0 so brightness=0 becomes transparent, not a black box)
+        // 3. Brightness: when dimming (< 1.0), scale only alpha so SRC_OVER produces linear dimming (not b^2)
         if (brightness != 1.0f) {
             val b = brightness.coerceAtLeast(0f)
-            tempColorMatrix.setScale(b, b, b, b.coerceAtMost(1f))
+            if (b < 1f) {
+                tempColorMatrix.setScale(1f, 1f, 1f, b)
+            } else {
+                tempColorMatrix.setScale(b, b, b, 1f)
+            }
             fallbackColorMatrix.postConcat(tempColorMatrix)
         }
 
@@ -887,7 +891,8 @@ class AmbientBackdropView @JvmOverloads constructor(
             (lastAvgB + 0.5f).toInt().coerceIn(0, 255)
         )
         // Report once the color drifted noticeably from the last reported one (not per smoothing step)
-        val hasChanged = kotlin.math.abs(Color.red(color) - Color.red(reportedColor)) >= 2 ||
+        val hasChanged = reportedColor == Color.TRANSPARENT ||
+            kotlin.math.abs(Color.red(color) - Color.red(reportedColor)) >= 2 ||
             kotlin.math.abs(Color.green(color) - Color.green(reportedColor)) >= 2 ||
             kotlin.math.abs(Color.blue(color) - Color.blue(reportedColor)) >= 2
         if (hasChanged) {

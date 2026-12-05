@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import java.util.Locale
+import kotlin.math.roundToInt
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -465,7 +466,7 @@ fun AmbientSettingsContent(
                     label = stringResource(R.string.ambient_flicker_reduction),
                     valueText = "$flickerReduction%",
                     value = flickerReduction.toFloat(),
-                    onValueChange = { onFlickerReductionChange(it.toInt()) },
+                    onValueChange = { onFlickerReductionChange(it.roundToInt()) },
                     valueRange = 0f..100f,
                     colors = colors
                 )

@@ -23,7 +23,9 @@ internal class TemporalSmoother(
 ) {
     private var previousPixels = IntArray(0)
     private var currentPixels = IntArray(0)
-    private var smoothedBitmap: Bitmap? = null
+    // Ping-pong pair of Bitmaps so RenderThread can safely sample the previous frame while UI writes the next
+    private val smoothedBuffers = arrayOfNulls<Bitmap>(2)
+    private var bufferIndex = 0
     private var hasPrevious = false
     private var lastFrameTimeMs = 0L
 
@@ -32,14 +34,17 @@ internal class TemporalSmoother(
         val height = input.height
         val pixelCount = width * height
 
-        var currentSmoothed = smoothedBitmap
-        if (currentSmoothed == null || currentSmoothed.width != width || currentSmoothed.height != height) {
-            currentSmoothed = createBitmap(width, height)
-            smoothedBitmap = currentSmoothed
+        val firstBuffer = smoothedBuffers[0]
+        if (firstBuffer == null || firstBuffer.width != width || firstBuffer.height != height) {
+            smoothedBuffers[0] = createBitmap(width, height)
+            smoothedBuffers[1] = createBitmap(width, height)
+            bufferIndex = 0
             previousPixels = IntArray(pixelCount)
             currentPixels = IntArray(pixelCount)
             hasPrevious = false
         }
+        val currentSmoothed = smoothedBuffers[bufferIndex]!!
+        bufferIndex = bufferIndex xor 1
 
         val prev = previousPixels
         val curr = currentPixels
