@@ -239,8 +239,9 @@ fun AmbientSandboxScreen() {
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     // Hoisted here: PortraitSandboxView leaves composition in fullscreen, which drops its saveable state
     var isCardMode by rememberSaveable { mutableStateOf(false) }
-    // Playback position survives activity recreation (theme/locale/multi-window changes, process death)
+    // Playback position and play/pause state survive activity recreation (theme/locale/multi-window changes, process death)
     var savedPositionMs by rememberSaveable { mutableLongStateOf(0L) }
+    var savedPlayWhenReady by rememberSaveable { mutableStateOf(true) }
 
     // Playback state
     var playbackStatusRes by remember { mutableIntStateOf(R.string.demo_status_loading) }
@@ -272,9 +273,13 @@ fun AmbientSandboxScreen() {
             if (customVideoUri == uri) {
                 playbackErrorCode = null
                 exoPlayer.seekTo(0)
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
                 exoPlayer.play()
             } else {
                 savedPositionMs = 0L
+                savedPlayWhenReady = true
                 customVideoName = null
                 customVideoUri = uri
             }
@@ -367,8 +372,8 @@ fun AmbientSandboxScreen() {
         backdropView.reset()
         val mediaUri = customVideoUri ?: getOfflineDemoUri(context.packageName)
         exoPlayer.setMediaItem(MediaItem.fromUri(mediaUri), savedPositionMs)
+        exoPlayer.playWhenReady = savedPlayWhenReady
         exoPlayer.prepare()
-        exoPlayer.play()
     }
 
     rememberAmbientVideoConnector(backdropView, textureView)
@@ -389,7 +394,8 @@ fun AmbientSandboxScreen() {
                 Lifecycle.Event.ON_START -> if (resumeOnStart) exoPlayer.play()
                 Lifecycle.Event.ON_STOP -> {
                     resumeOnStart = exoPlayer.playWhenReady
-                    savedPositionMs = exoPlayer.currentPosition
+                    savedPlayWhenReady = exoPlayer.playWhenReady
+                    savedPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                     exoPlayer.pause()
                 }
                 else -> Unit
@@ -438,6 +444,7 @@ fun AmbientSandboxScreen() {
             },
             onResetToSample = {
                 savedPositionMs = 0L
+                savedPlayWhenReady = true
                 customVideoUri = null
                 customVideoName = null
             },
@@ -630,7 +637,9 @@ fun VideoPlayerControls(
                             scrubPositionMs = it
                         },
                         onValueChangeFinished = {
-                            exoPlayer.seekTo(scrubPositionMs.toLong())
+                            val targetMs = scrubPositionMs.toLong()
+                            currentPositionMs = targetMs
+                            exoPlayer.seekTo(targetMs)
                             isScrubbing = false
                         },
                         valueRange = 0f..maxSlider,
@@ -698,11 +707,12 @@ fun FullscreenLandscapePlayer(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Overlaid controls with Scrubber and Play/Pause (shared visibility with fullscreen chrome)
+            // Overlaid controls with Scrubber and Play/Pause (shared visibility with fullscreen chrome;
+            // settings button lives in the fullscreen top bar so it never overlaps the Ambient toggle)
             VideoPlayerControls(
                 exoPlayer = exoPlayer,
                 onEnterFullscreen = null,
-                onOpenSettings = onOpenSettings,
+                onOpenSettings = null,
                 controlsVisible = showControls,
                 onControlsVisibleChange = { showControls = it }
             )
@@ -734,34 +744,62 @@ fun FullscreenLandscapePlayer(
                     )
                 }
 
-                // Top-Right: Ambient Light toggle
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0x88000000),
-                    border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                // Top-Right: Ambient Light toggle + Settings button (side-by-side so they never overlap)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.align(Alignment.TopEnd)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0x88000000),
+                        border = BorderStroke(1.dp, Color(0x33FFFFFF))
                     ) {
-                        Text(
-                            stringResource(R.string.demo_ambient_label) + " ",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                        Switch(
-                            checked = isEnabled,
-                            onCheckedChange = onToggleEnabled,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF1E1E1E),
-                                checkedTrackColor = Color.White,
-                                checkedBorderColor = Color.Transparent,
-                                uncheckedThumbColor = Color(0xFFAAAAAA),
-                                uncheckedTrackColor = Color(0x28FFFFFF),
-                                uncheckedBorderColor = Color(0x33FFFFFF)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.demo_ambient_label) + " ",
+                                color = Color.White,
+                                fontSize = 12.sp
                             )
-                        )
+                            Switch(
+                                checked = isEnabled,
+                                onCheckedChange = onToggleEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color(0xFF1E1E1E),
+                                    checkedTrackColor = Color.White,
+                                    checkedBorderColor = Color.Transparent,
+                                    uncheckedThumbColor = Color(0xFFAAAAAA),
+                                    uncheckedTrackColor = Color(0x28FFFFFF),
+                                    uncheckedBorderColor = Color(0x33FFFFFF)
+                                )
+                            )
+                        }
+                    }
+
+                    if (onOpenSettings != null) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0x88000000),
+                                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = stringResource(R.string.ambient_settings_desc),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
