@@ -13,11 +13,13 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.Parcel
 import android.os.Parcelable
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.TextureView
 import android.view.View
 import android.view.View.OnLayoutChangeListener
 import android.view.ViewTreeObserver
+import androidx.annotation.MainThread
 import androidx.annotation.RequiresApi
 import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.createBitmap
@@ -53,8 +55,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var fallbackColorMatrixDirty = false
     private val fallbackPixels by lazy { IntArray(fallbackBufferWidth * fallbackBufferHeight) }
     private val fallbackBlurTemp by lazy { IntArray(fallbackBufferWidth * fallbackBufferHeight) }
-    private var fallbackFramePixels = IntArray(0)
-    private var fallbackLastFrame: Bitmap? = null
+    private var rawFramePixels = IntArray(0)
     private var fallbackLastCrop = CropBounds()
 
     private val fallbackDstRect = RectF()
@@ -185,8 +186,14 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateOledMode(value)
-            if (value && ambientShader == null) {
-                fallbackLastFrame?.let { computeAverageColor(it, fallbackLastCrop, immediate = true) }
+            if (value && ambientShader == null && temporalSmoother.lastWidth > 0 && temporalSmoother.lastHeight > 0) {
+                computeAverageColor(
+                    temporalSmoother.lastSmoothedPixels,
+                    temporalSmoother.lastWidth,
+                    temporalSmoother.lastHeight,
+                    fallbackLastCrop,
+                    immediate = true
+                )
             }
             updateFallbackAlpha()
             postInvalidateOnAnimation()
@@ -451,7 +458,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         addOnLayoutChangeListener(listener)
 
         val preDrawListener = ViewTreeObserver.OnPreDrawListener {
-            if (isAmbientEnabled && isShown) {
+            if (isAmbientEnabled && isShown && attachedTextureViewRef?.get()?.isShown == true) {
                 syncAttachedVideoCoordinates()
             }
             true
@@ -523,8 +530,13 @@ class AmbientBackdropView @JvmOverloads constructor(
         if (!isAttachedToWindow || !videoView.isAttachedToWindow) return
         if (videoView.width <= 0 || videoView.height <= 0 || width <= 0 || height <= 0) return
 
-        videoView.getLocationOnScreen(videoLocation)
-        getLocationOnScreen(backdropLocation)
+        if (windowToken === videoView.windowToken) {
+            videoView.getLocationInWindow(videoLocation)
+            getLocationInWindow(backdropLocation)
+        } else {
+            videoView.getLocationOnScreen(videoLocation)
+            getLocationOnScreen(backdropLocation)
+        }
 
         val invScaleX = if (scaleX != 0f) 1f / scaleX else 1f
         val invScaleY = if (scaleY != 0f) 1f / scaleY else 1f
@@ -639,8 +651,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
     }
 
-    private fun processFallbackFrame(smoothed: Bitmap, crop: CropBounds) {
-        fallbackLastFrame = smoothed
+    private fun processFallbackFrame(crop: CropBounds) {
         fallbackLastCrop = crop
         fallbackBufferDirty = true
     }
@@ -650,12 +661,12 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Kroos-style projector copy (grown in [edgeSize] steps) and uses the same distance falloff.
      */
     private fun renderFallbackBuffer() {
-        val frame = fallbackLastFrame ?: return
+        val fw = temporalSmoother.lastWidth
+        val fh = temporalSmoother.lastHeight
+        if (fw <= 0 || fh <= 0) return
+        val framePixels = temporalSmoother.lastSmoothedPixels
+        if (framePixels.size < fw * fh) return
         val crop = fallbackLastCrop
-        val fw = frame.width
-        val fh = frame.height
-        if (fallbackFramePixels.size != fw * fh) fallbackFramePixels = IntArray(fw * fh)
-        frame.getPixels(fallbackFramePixels, 0, fw, 0, 0, fw, fh)
 
         val dst = fallbackDstRect
         if (dst.width() <= 0f || dst.height() <= 0f) return
@@ -688,8 +699,8 @@ class AmbientBackdropView @JvmOverloads constructor(
 
                 // Letterbox crop only applies to the glow above/below, pillarbox crop to the glow at the
                 // sides, blended across the player's diagonals (see AmbientShader)
-                val vertical = projectFallback(fx, fy, 0f, crop.top, 0f, crop.bottom, stepPx, maxDistPx)
-                val horizontal = projectFallback(fx, fy, crop.left, 0f, crop.right, 0f, stepPx, maxDistPx)
+                val vertical = projectFallback(framePixels, fw, fh, fx, fy, 0f, crop.top, 0f, crop.bottom, stepPx, maxDistPx)
+                val horizontal = projectFallback(framePixels, fw, fh, fx, fy, crop.left, 0f, crop.right, 0f, stepPx, maxDistPx)
                 val edgeX = kotlin.math.abs(fx - player.centerX()) - playerHalfW
                 val edgeY = kotlin.math.abs(fy - player.centerY()) - playerHalfH
                 val blendPx = (stepPx * 0.25f).coerceAtLeast(1f)
@@ -722,6 +733,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * fractions. Returns the sampled color with the distance falloff as alpha.
      */
     private fun projectFallback(
+        framePixels: IntArray, fw: Int, fh: Int,
         fx: Float, fy: Float,
         cropL: Float, cropT: Float, cropR: Float, cropB: Float,
         stepPx: Float, maxDistPx: Float
@@ -745,17 +757,18 @@ class AmbientBackdropView @JvmOverloads constructor(
             val dy = (kotlin.math.abs(offY) - halfH).coerceAtLeast(0f)
             val dist = kotlin.math.sqrt(dx * dx + dy * dy) / maxDistPx
             if (dist >= 1f) return 0
-            val easing = 16f / (fadeCurve.coerceAtLeast(1f) * 0.64f)
-            val fadeProgress = ((dist - fadeStart) / (1f - fadeStart).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
-            alpha = 1f - Math.pow(fadeProgress.toDouble(), easing.toDouble()).toFloat()
+            if (dist > fadeStart) {
+                val easing = 16f / (fadeCurve.coerceAtLeast(1f) * 0.64f)
+                val fadeProgress = ((dist - fadeStart) / (1f - fadeStart).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                alpha = 1f - Math.pow(fadeProgress.toDouble(), easing.toDouble()).toFloat()
+            }
         }
         val u = cropL + (qx.coerceIn(-1f, 1f) * 0.5f + 0.5f) * (1f - cropL - cropR)
         val v = cropT + (qy.coerceIn(-1f, 1f) * 0.5f + 0.5f) * (1f - cropT - cropB)
-        val fw = fallbackLastFrame?.width ?: return 0
-        val fh = fallbackLastFrame?.height ?: return 0
         val x = (u * fw).toInt().coerceIn(0, fw - 1)
         val y = (v * fh).toInt().coerceIn(0, fh - 1)
-        return (fallbackFramePixels[y * fw + x] and 0x00FFFFFF) or ((alpha * 255f).toInt() shl 24)
+        return (framePixels[y * fw + x] and 0x00FFFFFF) or
+            (((alpha * 255f + 0.5f).toInt().coerceIn(0, 255)) shl 24)
     }
 
     private fun lerpArgb(a: Int, b: Int, t: Float): Int {
@@ -836,28 +849,44 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     /**
-     * Ingests a downsampled video frame (e.g., 32x18) and executes the ambient pipeline.
+     * Ingests a downsampled video frame (e.g., 128x72) and executes the ambient pipeline.
+     *
+     * Must be called on the main (UI) thread.
      */
+    @MainThread
     fun processFrame(rawFrame: Bitmap) {
-        if (!isAmbientEnabled || rawFrame.isRecycled || rawFrame.width <= 0 || rawFrame.height <= 0) return
+        if (!isAmbientEnabled || rawFrame.isRecycled) return
+        val w = rawFrame.width
+        val h = rawFrame.height
+        if (w <= 0 || h <= 0) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && rawFrame.config == Bitmap.Config.HARDWARE) return
 
-        val crop = if (isLetterboxDetectionEnabled) letterboxDetector.detect(rawFrame) else CropBounds()
-        val smoothed = temporalSmoother.smooth(rawFrame)
-        framesProcessed++
+        // Single getPixels() read shared across letterbox detection, temporal smoothing, average color, and fallback
+        val pixelCount = w * h
+        if (rawFramePixels.size != pixelCount) rawFramePixels = IntArray(pixelCount)
+        rawFrame.getPixels(rawFramePixels, 0, w, 0, 0, w, h)
 
+        val nowMs = SystemClock.uptimeMillis()
+        val crop = if (isLetterboxDetectionEnabled) {
+            letterboxDetector.detectPixels(rawFramePixels, w, h, nowMs)
+        } else {
+            CropBounds()
+        }
         val shader = ambientShader
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val smoothed = temporalSmoother.smoothPixels(rawFramePixels, w, h, nowMs)
             shader.updateCrop(crop)
             shader.updateTexture(smoothed)
             hasValidFrame = true
         } else {
-            processFallbackFrame(smoothed, crop)
+            temporalSmoother.smoothPixelsOnly(rawFramePixels, w, h, nowMs)
+            processFallbackFrame(crop)
             hasValidFrame = true
         }
+        framesProcessed++
 
         // Extract average ambient color for UI elevation shadow tints
-        computeAverageColor(smoothed, crop)
+        computeAverageColor(temporalSmoother.lastSmoothedPixels, w, h, crop)
 
         postInvalidateOnAnimation()
     }
@@ -868,18 +897,18 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var lastAvgB = 40f
     private var hasComputedAverage = false
     private var reportedColor = Color.TRANSPARENT
-    private var averagePixels = IntArray(0)
 
-    private fun computeAverageColor(bitmap: Bitmap, crop: CropBounds, immediate: Boolean = false) {
+    private fun computeAverageColor(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        crop: CropBounds,
+        immediate: Boolean = false
+    ) {
         val needsListener = onDominantColorListener != null
         val needsFallbackOled = isOledMode && ambientShader == null
         if (!needsListener && !needsFallbackOled) return
-
-        val width = bitmap.width
-        val height = bitmap.height
-        if (width <= 0 || height <= 0) return
-        if (averagePixels.size != width * height) averagePixels = IntArray(width * height)
-        bitmap.getPixels(averagePixels, 0, width, 0, 0, width, height)
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return
 
         // Only the visible content: black bars would darken the average (and over-suppress OLED glow)
         val x0 = (crop.left * width).toInt().coerceIn(0, width - 1)
@@ -893,7 +922,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         for (y in y0 until y1) {
             val row = y * width
             for (x in x0 until x1) {
-                val pixel = averagePixels[row + x]
+                val pixel = pixels[row + x]
                 sumR += Color.red(pixel)
                 sumG += Color.green(pixel)
                 sumB += Color.blue(pixel)
@@ -932,13 +961,15 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     /**
      * Resets smoothing and detector history (e.g. on seek or video change).
+     *
+     * Must be called on the main (UI) thread.
      */
+    @MainThread
     fun reset() {
         letterboxDetector.reset()
         temporalSmoother.reset()
         val zeroCrop = CropBounds()
         ambientShader?.updateCrop(zeroCrop)
-        fallbackLastFrame = null
         fallbackLastCrop = zeroCrop
         fallbackBufferDirty = false
         fallbackDisplayBuffer = null

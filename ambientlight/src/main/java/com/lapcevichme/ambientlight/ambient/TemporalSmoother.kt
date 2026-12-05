@@ -29,107 +29,171 @@ internal class TemporalSmoother(
     private var hasPrevious = false
     private var lastFrameTimeMs = 0L
 
+    // 256-entry LUT for previousWeight(diff) to avoid per-pixel Math.pow() calls on the UI thread
+    private val prevWeightLut = FloatArray(256)
+    private var lastLutFlickerPercent = -1
+    private var lastLutFrameScale = -1f
+
+    /** Latest smoothed ARGB_8888 pixels (valid when [lastWidth] > 0 && [lastHeight] > 0). */
+    val lastSmoothedPixels: IntArray get() = previousPixels
+    var lastWidth: Int = 0
+        private set
+    var lastHeight: Int = 0
+        private set
+
     fun smooth(input: Bitmap, frameTimeMs: Long = SystemClock.uptimeMillis()): Bitmap {
         val width = input.width
         val height = input.height
         val pixelCount = width * height
+        if (currentPixels.size != pixelCount) {
+            currentPixels = IntArray(pixelCount)
+        }
+        input.getPixels(currentPixels, 0, width, 0, 0, width, height)
+        return smoothPixels(currentPixels, width, height, frameTimeMs)
+    }
+
+    fun smoothPixels(
+        inputPixels: IntArray,
+        width: Int,
+        height: Int,
+        frameTimeMs: Long = SystemClock.uptimeMillis()
+    ): Bitmap {
+        val pixelCount = width * height
+        require(width > 0 && height > 0 && inputPixels.size >= pixelCount) {
+            "Invalid frame dimensions (${width}x$height) for pixel buffer of size ${inputPixels.size}"
+        }
+
+        smoothPixelsOnly(inputPixels, width, height, frameTimeMs)
 
         val firstBuffer = smoothedBuffers[0]
         if (firstBuffer == null || firstBuffer.width != width || firstBuffer.height != height) {
             smoothedBuffers[0] = createBitmap(width, height)
             smoothedBuffers[1] = createBitmap(width, height)
             bufferIndex = 0
-            previousPixels = IntArray(pixelCount)
-            currentPixels = IntArray(pixelCount)
-            hasPrevious = false
         }
         val currentSmoothed = smoothedBuffers[bufferIndex]!!
         bufferIndex = bufferIndex xor 1
 
+        currentSmoothed.setPixels(previousPixels, 0, width, 0, 0, width, height)
+        return currentSmoothed
+    }
+
+    /**
+     * Smooths [inputPixels] into [lastSmoothedPixels] without allocating or updating a [Bitmap].
+     * Used on the CPU fallback path where only the ARGB pixel array is needed.
+     */
+    fun smoothPixelsOnly(
+        inputPixels: IntArray,
+        width: Int,
+        height: Int,
+        frameTimeMs: Long = SystemClock.uptimeMillis()
+    ) {
+        if (width <= 0 || height <= 0) return
+        val pixelCount = width * height
+        if (inputPixels.size < pixelCount) return
+
+        if (previousPixels.size != pixelCount) {
+            previousPixels = IntArray(pixelCount)
+            hasPrevious = false
+        } else if (lastWidth != width || lastHeight != height) {
+            hasPrevious = false
+        }
+        lastWidth = width
+        lastHeight = height
+
         val prev = previousPixels
-        val curr = currentPixels
-        input.getPixels(curr, 0, width, 0, 0, width, height)
 
         val frameIntervalMs = (frameTimeMs - lastFrameTimeMs).coerceIn(MIN_FRAME_INTERVAL_MS, MAX_FRAME_INTERVAL_MS)
         lastFrameTimeMs = frameTimeMs
 
-        if (!hasPrevious || flickerReductionPercent <= 0 || isSceneCut(curr, prev, pixelCount)) {
-            System.arraycopy(curr, 0, prev, 0, pixelCount)
+        if (!hasPrevious || flickerReductionPercent <= 0 || isSceneCut(inputPixels, prev, pixelCount)) {
+            System.arraycopy(inputPixels, 0, prev, 0, pixelCount)
             hasPrevious = true
-            currentSmoothed.setPixels(curr, 0, width, 0, 0, width, height)
-            return currentSmoothed
+            return
         }
 
-        // Kroos' flicker reduction multiplier: (118 - flickerReduction) / 118
-        val flickerMultiplier = ((118 - flickerReductionPercent).coerceIn(1, 118)).toFloat() / 118f
         val frameScale = frameIntervalMs * REFERENCE_FPS / 1000f
+        updateWeightLut(flickerReductionPercent, frameScale)
+        val lut = prevWeightLut
 
         for (i in 0 until pixelCount) {
-            val c = curr[i]
+            val c = inputPixels[i]
             val p = prev[i]
 
-            val currR = (c shr 16 and 0xFF) / 255f
-            val currG = (c shr 8 and 0xFF) / 255f
-            val currB = (c and 0xFF) / 255f
+            val currR = c shr 16 and 0xFF
+            val currG = c shr 8 and 0xFF
+            val currB = c and 0xFF
 
-            val pastR = (p shr 16 and 0xFF) / 255f
-            val pastG = (p shr 8 and 0xFF) / 255f
-            val pastB = (p and 0xFF) / 255f
+            val pastR = p shr 16 and 0xFF
+            val pastG = p shr 8 and 0xFF
+            val pastB = p and 0xFF
 
-            // Rec. 709 luminance difference (identical to canvas-webgl.js)
-            val diff = abs(luminance(currR, currG, currB) - luminance(pastR, pastG, pastB))
+            // Rec. 709 luminance difference in [0..255]
+            val diffIdx = abs(
+                (currR * 213 + currG * 715 + currB * 72) -
+                    (pastR * 213 + pastG * 715 + pastB * 72)
+            ) / 1000
+            val previousWeight = lut[if (diffIdx > 255) 255 else diffIdx]
+            val currentWeight = 1f - previousWeight
 
+            val outR = (currR * currentWeight + pastR * previousWeight + 0.5f).toInt().coerceIn(0, 255)
+            val outG = (currG * currentWeight + pastG * previousWeight + 0.5f).toInt().coerceIn(0, 255)
+            val outB = (currB * currentWeight + pastB * previousWeight + 0.5f).toInt().coerceIn(0, 255)
+
+            // Round instead of truncating: truncation drifts static scenes darker by up to 1 level per frame
+            prev[i] = (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
+        }
+    }
+
+    private fun updateWeightLut(flickerPercent: Int, frameScale: Float) {
+        // 0.04f absorbs +/-1 ms uptimeMillis() jitter (0.03f per ms at 30fps ref) on steady 60/24fps streams
+        if (flickerPercent == lastLutFlickerPercent && abs(frameScale - lastLutFrameScale) < 0.04f) {
+            return
+        }
+        lastLutFlickerPercent = flickerPercent
+        lastLutFrameScale = frameScale
+        // Kroos' flicker reduction multiplier: (118 - flickerReduction) / 118
+        val flickerMultiplier = ((118 - flickerPercent).coerceIn(1, 118)).toFloat() / 118f
+        for (i in 0..255) {
+            val diff = i / 255f
             // Cubic response curve from canvas-webgl.js:
             // percentage = min(1., (1. - (difference^3)) * flickerReductionDifference)
             val percentage = min(1f, (1f - diff * diff * diff) * flickerMultiplier)
             // Same settling time at any frame rate: keep (1 - percentage) per reference frame
-            val previousWeight = (1f - percentage).pow(frameScale)
-            val currentWeight = 1f - previousWeight
-
-            val outR = currR * currentWeight + pastR * previousWeight
-            val outG = currG * currentWeight + pastG * previousWeight
-            val outB = currB * currentWeight + pastB * previousWeight
-
-            // Round instead of truncating: truncation drifts static scenes darker by up to 1 level per frame
-            val outColor = (0xFF shl 24) or
-                (toChannel(outR) shl 16) or
-                (toChannel(outG) shl 8) or
-                toChannel(outB)
-
-            prev[i] = outColor
-            curr[i] = outColor
+            prevWeightLut[i] = (1f - percentage).pow(frameScale)
         }
-
-        currentSmoothed.setPixels(curr, 0, width, 0, 0, width, height)
-        return currentSmoothed
     }
 
     private fun isSceneCut(curr: IntArray, prev: IntArray, pixelCount: Int): Boolean {
-        var sum = 0f
-        for (i in 0 until pixelCount) {
+        var sum = 0L
+        var sampled = 0
+        var i = 0
+        while (i < pixelCount) {
             val c = curr[i]
             val p = prev[i]
-            sum += abs(
-                luminance((c shr 16 and 0xFF) / 255f, (c shr 8 and 0xFF) / 255f, (c and 0xFF) / 255f) -
-                    luminance((p shr 16 and 0xFF) / 255f, (p shr 8 and 0xFF) / 255f, (p and 0xFF) / 255f)
-            )
+            val cLum = (c shr 16 and 0xFF) * 213 + (c shr 8 and 0xFF) * 715 + (c and 0xFF) * 72
+            val pLum = (p shr 16 and 0xFF) * 213 + (p shr 8 and 0xFF) * 715 + (p and 0xFF) * 72
+            sum += abs(cLum - pLum)
+            sampled++
+            i += SCENE_CUT_SAMPLE_STEP
         }
-        return sum / pixelCount > SCENE_CUT_THRESHOLD
+        if (sampled == 0) return false
+        // Threshold in [0..255000] scale (0.15 * 255 * 1000 = 38250)
+        return sum > sampled * SCENE_CUT_THRESHOLD_SCALED
     }
-
-    private fun luminance(r: Float, g: Float, b: Float): Float = r * 0.213f + g * 0.715f + b * 0.072f
-
-    private fun toChannel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)
 
     fun reset() {
         hasPrevious = false
+        lastWidth = 0
+        lastHeight = 0
     }
 
     private companion object {
         const val REFERENCE_FPS = 30f
         const val MIN_FRAME_INTERVAL_MS = 4L
         const val MAX_FRAME_INTERVAL_MS = 250L
-        /** Mean absolute luminance change of the whole frame that counts as a scene cut. */
-        const val SCENE_CUT_THRESHOLD = 0.15f
+        const val SCENE_CUT_SAMPLE_STEP = 5
+        /** Mean absolute luminance change of the whole frame (0.15 * 255 * 1000) that counts as a scene cut. */
+        const val SCENE_CUT_THRESHOLD_SCALED = 38_250L
     }
 }

@@ -130,13 +130,32 @@ internal class LetterboxDetector(
         }
         val width = bitmap.width
         val height = bitmap.height
-        if (width <= 0 || height <= 0) return currentBounds
+        if (width < MIN_DIMENSION || height < MIN_DIMENSION) return currentBounds
+
+        if (!shouldAnalyze(nowMs)) {
+            return smoothBounds()
+        }
 
         if (pixelBuffer.size != width * height) {
             pixelBuffer = IntArray(width * height)
         }
         bitmap.getPixels(pixelBuffer, 0, width, 0, 0, width, height)
         return detectPixels(pixelBuffer, width, height, nowMs)
+    }
+
+    private fun shouldAnalyze(nowMs: Long): Boolean =
+        lastDetectionTimeMs < 0L ||
+            nowMs < lastDetectionTimeMs ||
+            (nowMs - lastDetectionTimeMs) >= currentThrottleMs
+
+    private fun smoothBounds(): CropBounds {
+        currentBounds = CropBounds(
+            top = lerp(currentBounds.top, targetBounds.top, smoothingSpeed),
+            bottom = lerp(currentBounds.bottom, targetBounds.bottom, smoothingSpeed),
+            left = lerp(currentBounds.left, targetBounds.left, smoothingSpeed),
+            right = lerp(currentBounds.right, targetBounds.right, smoothingSpeed)
+        )
+        return currentBounds
     }
 
     /**
@@ -152,11 +171,7 @@ internal class LetterboxDetector(
             return currentBounds
         }
 
-        val shouldAnalyze = lastDetectionTimeMs < 0L ||
-            nowMs < lastDetectionTimeMs ||
-            (nowMs - lastDetectionTimeMs) >= currentThrottleMs
-
-        if (shouldAnalyze) {
+        if (shouldAnalyze(nowMs)) {
             lastDetectionTimeMs = nowMs
 
             xOffsetIndex = (xOffsetIndex + 1) % historySize.coerceAtLeast(1)
@@ -237,13 +252,7 @@ internal class LetterboxDetector(
         }
 
         // Smooth reframing runs on every frame regardless of throttling
-        currentBounds = CropBounds(
-            top = lerp(currentBounds.top, targetBounds.top, smoothingSpeed),
-            bottom = lerp(currentBounds.bottom, targetBounds.bottom, smoothingSpeed),
-            left = lerp(currentBounds.left, targetBounds.left, smoothingSpeed),
-            right = lerp(currentBounds.right, targetBounds.right, smoothingSpeed)
-        )
-        return currentBounds
+        return smoothBounds()
     }
 
     private fun computeXOffset(index: Int, size: Int): Float {

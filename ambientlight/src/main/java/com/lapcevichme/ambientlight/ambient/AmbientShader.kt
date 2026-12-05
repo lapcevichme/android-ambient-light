@@ -200,6 +200,9 @@ internal class AmbientShader : AmbientShaderDelegate {
     val runtimeShader = RuntimeShader(shaderSource)
     override val shader: Shader get() = runtimeShader
 
+    private var lastTexWidth = -1
+    private var lastTexHeight = -1
+
     init {
         val dummy = createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
             this[0, 0] = Color.DKGRAY
@@ -227,7 +230,13 @@ internal class AmbientShader : AmbientShaderDelegate {
     }
 
     override fun updateTexture(bitmap: Bitmap) {
-        runtimeShader.setFloatUniform("uTextureResolution", bitmap.width.toFloat(), bitmap.height.toFloat())
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w != lastTexWidth || h != lastTexHeight) {
+            lastTexWidth = w
+            lastTexHeight = h
+            runtimeShader.setFloatUniform("uTextureResolution", w.toFloat(), h.toFloat())
+        }
         val bitmapShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         runtimeShader.setInputShader("videoTexture", bitmapShader)
     }
