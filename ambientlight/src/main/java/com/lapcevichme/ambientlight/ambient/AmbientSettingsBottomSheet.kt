@@ -47,8 +47,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -198,6 +200,7 @@ fun AmbientSettingsBottomSheet(
     onResetDefaults: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -246,7 +249,13 @@ fun AmbientSettingsBottomSheet(
             oledMode = oledMode,
             onOledModeChange = onOledModeChange,
             colors = colors,
-            onClose = onDismissRequest,
+            onClose = {
+                coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
+                    if (!sheetState.isVisible) {
+                        onDismissRequest()
+                    }
+                }
+            },
             onResetDefaults = onResetDefaults,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
@@ -747,9 +756,7 @@ private fun AmbientSliderItem(
                 activeTrackColor = colors.accentColor,
                 inactiveTrackColor = colors.inactiveTrackColor
             ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
