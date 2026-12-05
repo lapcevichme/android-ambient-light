@@ -86,6 +86,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,7 +126,10 @@ import com.lapcevichme.ambientlight.player.InterceptingTextureView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.core.net.toUri
 
@@ -241,9 +245,10 @@ fun AmbientSandboxScreen() {
     // Playback state
     var playbackStatusRes by remember { mutableIntStateOf(R.string.demo_status_loading) }
     var playbackErrorCode by remember { mutableStateOf<String?>(null) }
-    var framesCount by remember { mutableLongStateOf(0L) }
     // Real display aspect ratio of the current video (ExoPlayer stretches frames to fill a bare TextureView)
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
+
+    val coroutineScope = rememberCoroutineScope()
 
     // ExoPlayer lifecycle management
     val exoPlayer = remember {
@@ -264,14 +269,20 @@ fun AmbientSandboxScreen() {
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            customVideoName = queryDisplayName(context, uri)
             if (customVideoUri == uri) {
                 playbackErrorCode = null
                 exoPlayer.seekTo(0)
                 exoPlayer.play()
             } else {
                 savedPositionMs = 0L
+                customVideoName = null
                 customVideoUri = uri
+            }
+            coroutineScope.launch {
+                val resolvedName = withContext(Dispatchers.IO) { queryDisplayName(context, uri) }
+                if (customVideoUri == uri) {
+                    customVideoName = resolvedName
+                }
             }
         }
     }
@@ -315,7 +326,10 @@ fun AmbientSandboxScreen() {
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
-                    videoAspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    val ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    if (ratio.isFinite() && ratio > 0f) {
+                        videoAspect = ratio.coerceIn(0.25f, 4f)
+                    }
                 }
             }
         }
@@ -362,25 +376,19 @@ fun AmbientSandboxScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Frame counter is polled: the dominant color callback only fires when the color changes
-    LaunchedEffect(backdropView) {
-        while (true) {
-            framesCount = backdropView.framesProcessed
-            delay(500)
-        }
-    }
-
     // Layout listeners from the connector cover size changes; also resync on mode switches
     LaunchedEffect(isFullscreen, isCardMode, videoAspect) {
         textureView.post { updateVideoCoordinates(textureView, backdropView) }
     }
 
-    // Sync ambient backdrop parameters
-    ambientState.applyTo(backdropView)
+    val syncBackdropState: (AmbientBackdropView) -> Unit = remember(ambientState) {
+        { view -> ambientState.applyTo(view) }
+    }
 
     if (isFullscreen) {
         FullscreenLandscapePlayer(
             backdropView = backdropView,
+            onSyncBackdrop = syncBackdropState,
             textureView = textureView,
             exoPlayer = exoPlayer,
             videoAspect = videoAspect,
@@ -393,6 +401,7 @@ fun AmbientSandboxScreen() {
     } else {
         PortraitSandboxView(
             backdropView = backdropView,
+            onSyncBackdrop = syncBackdropState,
             textureView = textureView,
             exoPlayer = exoPlayer,
             videoAspect = videoAspect,
@@ -403,7 +412,6 @@ fun AmbientSandboxScreen() {
             onOpenSettings = { showSettingsSheet = true },
             playbackStatus = playbackStatus,
             playbackError = playbackError,
-            framesCount = framesCount,
             isCustomVideo = customVideoUri != null,
             onPickGalleryVideo = {
                 videoPickerLauncher.launch(
@@ -616,6 +624,7 @@ fun VideoPlayerControls(
 @Composable
 fun FullscreenLandscapePlayer(
     backdropView: AmbientBackdropView,
+    onSyncBackdrop: (AmbientBackdropView) -> Unit,
     textureView: InterceptingTextureView,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
@@ -642,6 +651,7 @@ fun FullscreenLandscapePlayer(
             factory = {
                 backdropView.detachFromParent()
             },
+            update = onSyncBackdrop,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -749,6 +759,7 @@ fun FullscreenLandscapePlayer(
 @Composable
 fun PortraitSandboxView(
     backdropView: AmbientBackdropView,
+    onSyncBackdrop: (AmbientBackdropView) -> Unit,
     textureView: InterceptingTextureView,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
@@ -757,7 +768,6 @@ fun PortraitSandboxView(
     onOpenSettings: () -> Unit,
     playbackStatus: String,
     playbackError: String?,
-    framesCount: Long,
     isCardMode: Boolean,
     onCardModeChange: (Boolean) -> Unit,
     isCustomVideo: Boolean,
@@ -805,6 +815,7 @@ fun PortraitSandboxView(
                     factory = {
                         backdropView.detachFromParent()
                     },
+                    update = onSyncBackdrop,
                     modifier = Modifier.matchParentSize()
                 )
 
@@ -1032,23 +1043,11 @@ fun PortraitSandboxView(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(Color(0xFF4CAF50), CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.demo_frames_processed, playbackStatus, framesCount),
-                            fontSize = 11.sp,
-                            color = Color(0xFF9E9E9E),
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    FramesProcessedBadge(
+                        backdropView = backdropView,
+                        playbackStatus = playbackStatus,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
                 }
             }
 
@@ -1065,9 +1064,48 @@ private fun <T : View> T.detachFromParent(): T = apply {
     (parent as? ViewGroup)?.removeView(this)
 }
 
-private fun updateVideoCoordinates(videoView: View, backdropView: AmbientBackdropView) {
+@Composable
+private fun FramesProcessedBadge(
+    backdropView: AmbientBackdropView,
+    playbackStatus: String,
+    modifier: Modifier = Modifier
+) {
+    var framesCount by remember { mutableLongStateOf(backdropView.framesProcessed) }
+    LaunchedEffect(backdropView) {
+        while (true) {
+            framesCount = backdropView.framesProcessed
+            delay(500)
+        }
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(Color(0xFF4CAF50), CircleShape)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.demo_frames_processed, playbackStatus, framesCount),
+            fontSize = 11.sp,
+            color = Color(0xFF9E9E9E),
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+private fun updateVideoCoordinates(
+    videoView: View,
+    backdropView: AmbientBackdropView,
+    attemptsLeft: Int = 10
+) {
+    if (!videoView.isAttachedToWindow || !backdropView.isAttachedToWindow) return
     if (videoView.width <= 0 || videoView.height <= 0 || backdropView.width <= 0 || backdropView.height <= 0) {
-        videoView.post { updateVideoCoordinates(videoView, backdropView) }
+        if (attemptsLeft > 0) {
+            videoView.post { updateVideoCoordinates(videoView, backdropView, attemptsLeft - 1) }
+        }
         return
     }
     val videoLoc = IntArray(2)
