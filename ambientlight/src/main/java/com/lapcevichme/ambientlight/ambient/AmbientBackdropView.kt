@@ -20,6 +20,7 @@ import android.view.View.OnLayoutChangeListener
 import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
 import androidx.core.content.withStyledAttributes
+import androidx.core.graphics.createBitmap
 import com.lapcevichme.ambientlight.R
 import com.lapcevichme.ambientlight.player.InterceptingTextureView
 import java.lang.ref.WeakReference
@@ -419,7 +420,7 @@ class AmbientBackdropView @JvmOverloads constructor(
 
         val buffer = attachedFrameBuffer?.takeIf {
             it.width == attachedDownsampleWidth && it.height == attachedDownsampleHeight
-        } ?: Bitmap.createBitmap(attachedDownsampleWidth, attachedDownsampleHeight, Bitmap.Config.ARGB_8888).also {
+        } ?: createBitmap(attachedDownsampleWidth, attachedDownsampleHeight).also {
             attachedFrameBuffer = it
         }
 
@@ -677,7 +678,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         repeat(blurPasses) {
             fastBoxBlur(fallbackPixels, fallbackBlurTemp, bw, bh)
         }
-        val buffer = fallbackBuffer ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
+        val buffer = fallbackBuffer ?: createBitmap(bw, bh).also {
             fallbackBuffer = it
         }
         buffer.setPixels(fallbackPixels, 0, bw, 0, 0, bw, bh)
