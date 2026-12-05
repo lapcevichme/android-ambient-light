@@ -1,7 +1,14 @@
 package com.lapcevichme.ambientlight.ambient
 
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.SystemClock
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Bounds representing the detected letterboxing/pillarboxing in normalized [0.0, 1.0] UV coordinates.
@@ -14,180 +21,997 @@ internal data class CropBounds(
 )
 
 /**
- * Detects black bars (letterbox/pillarbox) along video frame borders.
- * Ported from Wessel Kroos' bar-detection.js with full anti-flicker guards:
+ * Detects horizontal (letterbox) and vertical (pillarbox) bars along video frame borders.
  *
- * 1. Dark Scene Guard: Prevents dark frames/flashes from triggering false 50% crops.
- * 2. Symmetry Validation: Rejects asymmetrical scene elements (sky, hair, vignettes).
- * 3. Max Depth Ceiling: Real aspect ratios never exceed 35% border depth.
- * 4. Sliding Window Majority Filter: Requires persistent occurrence before shifting target bounds.
- * 5. Deadband: Snaps bars < 3% to full-frame 0.0 to eliminate subpixel fluttering.
+ * Full port of Wessel Kroos' `bar-detection.js` algorithm adapted for mobile downsampled frames
+ * (e.g., 128x72) with proportional window scaling and adaptive throttling:
+ *
+ * 1. Edge Reference Color (`getAverageColor`): Samples 4 outer lines and iteratively discards
+ *    outliers to find the true bar color (resistant to corner logos/subtitles).
+ * 2. Multi-Scanline Edge Search (`detectEdges`): Scans 5 rotating scanlines from both sides
+ *    using local line averaging and a two-stage step (coarse -> 1px).
+ * 3. 2D Edge Certainty (`getCertainty`): Validates a 2D neighborhood around each candidate edge
+ *    (uniform bar outside, distinct content inside) to reject vignettes, dark skies, and noise.
+ * 4. Anomaly & Symmetry Filtering (`getExceedsDeviationLimit`): Iteratively drops outlier
+ *    scanlines (up to `allowedAnomaliesPercentage`, tolerating subtitles/watermarks) and verifies
+ *    straightness + top/bottom (or left/right) symmetry.
+ * 5. Occurrence-Grouped History (`averagePercentage`): Prevents flickering on transient frames
+ *    and freezes bounds on fully dark scenes/cuts.
+ * 6. Adaptive Throttling + Smooth Reframing: Runs at 0ms throttle during format changes and backs
+ *    off to 300-600ms once stable, while smoothly interpolating `currentBounds` every frame.
  */
 internal class LetterboxDetector(
-    private val blackThreshold: Float = 20f / 255f, // ~20 in 8-bit TV/video range
-    private val historySize: Int = 16,               // Sliding window size (Kroos' averageHistorySize)
-    private val smoothingSpeed: Float = 0.15f        // Smooth reframing factor
+    private val historySize: Int = 12,
+    private val smoothingSpeed: Float = 0.15f,
+    private val detectColored: Boolean = false,
+    private val offsetPercentage: Float = 0f,
+    private val allowedAnomaliesPercentage: Float = 20f,
+    private val allowedUnevenBarsPercentage: Float = 20f
 ) {
-    private val deadband = 0.03f
-    private val maxAsymmetry = 0.05f
+    private data class EdgePoint(
+        val xIndex: Int,
+        val yIndex: Int,
+        val certainty: Float,
+        var deviates: Boolean = false
+    )
+
+    private data class DeviationLimits(
+        val hue: Int,
+        val brightness: Int,
+        val sum: Int,
+        val score: Float
+    )
+
+    private data class AxisDetectionResult(
+        val percentage: Float?,
+        val certainty: Float,
+        val colorR: Int,
+        val colorG: Int,
+        val colorB: Int
+    )
+
+    private data class HistoryEntry(
+        val percentage: Float,
+        val certainty: Float,
+        val colorR: Int,
+        val colorG: Int,
+        val colorB: Int,
+        var occurrences: Int = 0
+    )
+
+    private data class AxisState(
+        var currentPercentage: Float? = null,
+        var hasColor: Boolean = false,
+        var colorR: Int = 0,
+        var colorG: Int = 0,
+        var colorB: Int = 0,
+        val history: MutableList<HistoryEntry> = ArrayList()
+    ) {
+        fun reset() {
+            currentPercentage = null
+            hasColor = false
+            colorR = 0
+            colorG = 0
+            colorB = 0
+            history.clear()
+        }
+    }
 
     private var pixelBuffer = IntArray(0)
     private var currentBounds = CropBounds()
     private var targetBounds = CropBounds()
-    private val history = ArrayDeque<CropBounds>(historySize)
 
-    fun detect(bitmap: Bitmap): CropBounds {
+    private val horizontalState = AxisState()
+    private val verticalState = AxisState()
+
+    // Reusable scratch buffers (zero per-frame allocations in hot loops)
+    private val scanlinesX = IntArray(SCANLINES_AMOUNT)
+    private var sampleR = IntArray(MAX_COLOR_SAMPLES)
+    private var sampleG = IntArray(MAX_COLOR_SAMPLES)
+    private var sampleB = IntArray(MAX_COLOR_SAMPLES)
+    private var sampleIndexes = IntArray(MAX_COLOR_SAMPLES)
+    private var sampleDiffs = IntArray(MAX_COLOR_SAMPLES)
+    private val avgColorOut = IntArray(3)
+    private val lineColorOut = IntArray(3)
+
+    // Rotating scanline offset across frames (prevents getting stuck on a static logo)
+    private var xOffsetIndex = 0
+
+    // Adaptive throttling state
+    private var lastDetectionTimeMs = -1L
+    private var lastChangeTimeMs = -1L
+    private var currentThrottleMs = 0L
+
+    fun detect(bitmap: Bitmap, nowMs: Long = SystemClock.uptimeMillis()): CropBounds {
+        if (bitmap.isRecycled) return currentBounds
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            return currentBounds
+        }
         val width = bitmap.width
         val height = bitmap.height
         if (width <= 0 || height <= 0) return currentBounds
 
-        if (pixelBuffer.size != width * height) pixelBuffer = IntArray(width * height)
-        val pixels = pixelBuffer
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
-        // 1. WESSEL'S DARK SCENE GUARD:
-        // A black bar can ONLY exist if the active content inside is brighter than the bar.
-        // If the center region is dark, this is a dark scene or cut transition — NOT a letterbox.
-        var centerLumSum = 0f
-        var centerSamples = 0
-        val cxStart = width / 4
-        val cxEnd = (width * 3) / 4
-        val cyStart = height / 4
-        val cyEnd = (height * 3) / 4
-
-        for (y in cyStart until cyEnd) {
-            val rowOffset = y * width
-            for (x in cxStart until cxEnd) {
-                centerLumSum += luminance(pixels[rowOffset + x])
-                centerSamples++
-            }
+        if (pixelBuffer.size != width * height) {
+            pixelBuffer = IntArray(width * height)
         }
+        bitmap.getPixels(pixelBuffer, 0, width, 0, 0, width, height)
+        return detectPixels(pixelBuffer, width, height, nowMs)
+    }
 
-        val avgCenterLum = if (centerSamples > 0) centerLumSum / centerSamples else 0f
-        if (avgCenterLum <= blackThreshold * 1.5f) {
-            // Scene is dark/black: freeze current stable bounds, avoid rubber-banding during cuts
+    /**
+     * Runs bar detection on raw ARGB_8888 pixels. Exposed as `internal` for fast JVM unit tests.
+     */
+    internal fun detectPixels(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        nowMs: Long = 0L
+    ): CropBounds {
+        if (width < MIN_DIMENSION || height < MIN_DIMENSION || pixels.size < width * height) {
             return currentBounds
         }
 
-        // 2. Scan edges up to 35% depth (widest cinematic format 2.76:1 is ~18%)
-        val maxVerticalBarRows = (height * 0.35f).toInt()
-        val maxHorizontalBarCols = (width * 0.35f).toInt()
+        val shouldAnalyze = lastDetectionTimeMs < 0L ||
+            nowMs < lastDetectionTimeMs ||
+            (nowMs - lastDetectionTimeMs) >= currentThrottleMs
 
-        // Top bar scan
-        var rawTopRows = 0
-        for (y in 0 until maxVerticalBarRows) {
-            if (isRowBlack(pixels, y, width)) {
-                rawTopRows = y + 1
-            } else {
-                break
+        if (shouldAnalyze) {
+            lastDetectionTimeMs = nowMs
+
+            xOffsetIndex = (xOffsetIndex + 1) % historySize.coerceAtLeast(1)
+            val xOffset = computeXOffset(xOffsetIndex, historySize)
+
+            val minPercentage = MIN_BAR_PERCENTAGE + offsetPercentage
+            val firstDetection = horizontalState.history.isEmpty() && verticalState.history.isEmpty()
+
+            val prevHoriz = horizontalState.currentPercentage
+            val prevVert = verticalState.currentPercentage
+
+            val horizInfo = detectAxis(
+                pixels = pixels,
+                width = width,
+                height = height,
+                isHorizontalBar = true,
+                currentPercentage = prevHoriz ?: 0f,
+                xOffset = xOffset
+            )
+            val vertInfo = detectAxis(
+                pixels = pixels,
+                width = width,
+                height = height,
+                isHorizontalBar = false,
+                currentPercentage = prevVert ?: 0f,
+                xOffset = xOffset
+            )
+
+            var horizPct = averagePercentage(horizInfo, horizontalState, minPercentage)
+            var vertPct = averagePercentage(vertInfo, verticalState, minPercentage)
+
+            if (firstDetection) {
+                if (horizPct == null) horizPct = 0f
+                if (vertPct == null) vertPct = 0f
             }
-        }
 
-        // Bottom bar scan
-        var rawBottomRows = 0
-        for (y in (height - 1) downTo (height - maxVerticalBarRows)) {
-            if (isRowBlack(pixels, y, width)) {
-                rawBottomRows = height - y
-            } else {
-                break
+            if (horizPct != null) {
+                horizontalState.currentPercentage = horizPct
+                horizontalState.colorR = horizInfo.colorR
+                horizontalState.colorG = horizInfo.colorG
+                horizontalState.colorB = horizInfo.colorB
+                horizontalState.hasColor = true
             }
-        }
-
-        // Left bar scan (pillarbox)
-        var rawLeftCols = 0
-        for (x in 0 until maxHorizontalBarCols) {
-            if (isColBlack(pixels, x, width, height)) {
-                rawLeftCols = x + 1
-            } else {
-                break
+            if (vertPct != null) {
+                verticalState.currentPercentage = vertPct
+                verticalState.colorR = vertInfo.colorR
+                verticalState.colorG = vertInfo.colorG
+                verticalState.colorB = vertInfo.colorB
+                verticalState.hasColor = true
             }
-        }
 
-        // Right bar scan (pillarbox)
-        var rawRightCols = 0
-        for (x in (width - 1) downTo (width - maxHorizontalBarCols)) {
-            if (isColBlack(pixels, x, width, height)) {
-                rawRightCols = width - x
-            } else {
-                break
+            val barsChanged = (horizPct != null && horizPct != prevHoriz) ||
+                (vertPct != null && vertPct != prevVert)
+
+            val detectedLargeChange =
+                (horizInfo.percentage != null && horizInfo.percentage > minPercentage &&
+                    abs(horizInfo.percentage - (prevHoriz ?: 0f)) > LARGE_CHANGE_THRESHOLD) ||
+                    (vertInfo.percentage != null && vertInfo.percentage > minPercentage &&
+                        abs(vertInfo.percentage - (prevVert ?: 0f)) > LARGE_CHANGE_THRESHOLD)
+
+            if (barsChanged || detectedLargeChange) {
+                lastChangeTimeMs = nowMs
+            } else if (lastChangeTimeMs < 0L) {
+                lastChangeTimeMs = nowMs
             }
-        }
 
-        // 3. WESSEL'S SYMMETRY VALIDATION + 4. DEADBAND:
-        // Real letterbox/pillarbox bars are symmetric and exist on BOTH sides.
-        // If one side has dark rows and the other has none, it's scene content (sky/vignette), not a bar.
-        // The narrower side is used so a dark scene edge next to a real bar never crops into content.
-        val verticalBar = symmetricBar(rawTopRows.toFloat() / height, rawBottomRows.toFloat() / height)
-        val horizontalBar = symmetricBar(rawLeftCols.toFloat() / width, rawRightCols.toFloat() / width)
-
-        val candidate = CropBounds(verticalBar, verticalBar, horizontalBar, horizontalBar)
-
-        // 5. WESSEL'S HISTORY BUFFER & MAJORITY FILTER (occurrences check):
-        // Prevents any transient 1-2 frame flash or cut from twitching the aspect ratio.
-        if (history.size >= historySize) {
-            history.removeFirst()
-        }
-        history.addLast(candidate)
-
-        // Count similar occurrences in history
-        val dominantCandidate = history.maxByOrNull { item ->
-            history.count { other ->
-                abs(item.top - other.top) < 0.03f && abs(item.left - other.left) < 0.03f
+            val elapsedSinceChange = (nowMs - lastChangeTimeMs).coerceAtLeast(0L)
+            currentThrottleMs = when {
+                barsChanged || detectedLargeChange -> 0L
+                elapsedSinceChange < THROTTLE_WARMUP_MS -> 0L
+                elapsedSinceChange < THROTTLE_STABLE_MS -> THROTTLE_MEDIUM_MS
+                else -> THROTTLE_IDLE_MS
             }
-        } ?: candidate
 
-        val matchCount = history.count {
-            abs(it.top - dominantCandidate.top) < 0.03f && abs(it.left - dominantCandidate.left) < 0.03f
+            val hFrac = ((horizontalState.currentPercentage ?: 0f) / 100f).coerceIn(0f, MAX_BAR_FRACTION)
+            val vFrac = ((verticalState.currentPercentage ?: 0f) / 100f).coerceIn(0f, MAX_BAR_FRACTION)
+            targetBounds = CropBounds(top = hFrac, bottom = hFrac, left = vFrac, right = vFrac)
         }
 
-        if (matchCount >= historySize / 2) {
-            // Dominant aspect ratio confirmed by majority of frames
-            targetBounds = dominantCandidate
-        }
-
-        // 6. Smooth reframing towards targetBounds
+        // Smooth reframing runs on every frame regardless of throttling
         currentBounds = CropBounds(
             top = lerp(currentBounds.top, targetBounds.top, smoothingSpeed),
             bottom = lerp(currentBounds.bottom, targetBounds.bottom, smoothingSpeed),
             left = lerp(currentBounds.left, targetBounds.left, smoothingSpeed),
             right = lerp(currentBounds.right, targetBounds.right, smoothingSpeed)
         )
-
         return currentBounds
     }
 
+    private fun computeXOffset(index: Int, size: Int): Float {
+        if (size <= 1) return 0.5f
+        if (size == 2) return index.toFloat()
+        return (ceil(index / 2.0).toFloat() + (index % 2)) / (size - 1).toFloat()
+    }
+
     /**
-     * Returns the common bar depth for two opposite sides, or 0 when they are not a real bar pair:
-     * either side below the 3% deadband (noise/subpixel artifacts) or sides differing by more than
-     * [maxAsymmetry] (scene content).
+     * Detects bars along one axis:
+     * - [isHorizontalBar] = true: top/bottom letterbox bars (scans along Y, scanlines along X).
+     * - [isHorizontalBar] = false: left/right pillarbox bars (scans along X, scanlines along Y).
      */
-    private fun symmetricBar(a: Float, b: Float): Float {
-        val narrow = minOf(a, b)
-        if (narrow < deadband) return 0f
-        if (abs(a - b) > maxAsymmetry) return 0f
-        return narrow
-    }
+    private fun detectAxis(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        isHorizontalBar: Boolean,
+        currentPercentage: Float,
+        xOffset: Float
+    ): AxisDetectionResult {
+        val primaryLen = if (isHorizontalBar) height else width
+        val crossLen = if (isHorizontalBar) width else height
 
-    private fun isRowBlack(pixels: IntArray, y: Int, width: Int): Boolean {
-        val rowOffset = y * width
-        for (x in 0 until width) {
-            if (luminance(pixels[rowOffset + x]) > blackThreshold) return false
+        // Distribute 5 scanlines across the perpendicular axis with rotating xOffset
+        val borderMult = -0.1f + (2f * allowedAnomaliesPercentage) / 100f
+        val partSize = floor(crossLen / (SCANLINES_AMOUNT + borderMult * 2f)).toInt().coerceAtLeast(1)
+        var lineCount = 0
+        var pos = ceil(partSize / 2.0).toFloat() - 1f + borderMult * partSize
+        val limit = crossLen - borderMult * partSize
+        while (pos < limit && lineCount < SCANLINES_AMOUNT) {
+            val shifted = (pos + (xOffset * (partSize / 2f) - partSize / 4f).roundToInt()).roundToInt()
+            scanlinesX[lineCount++] = shifted.coerceIn(0, crossLen - 1)
+            pos += partSize
         }
-        return true
-    }
-
-    private fun isColBlack(pixels: IntArray, x: Int, width: Int, height: Int): Boolean {
-        for (y in 0 until height) {
-            if (luminance(pixels[y * width + x]) > blackThreshold) return false
+        if (lineCount == 0) {
+            scanlinesX[0] = crossLen / 2
+            lineCount = 1
         }
-        return true
+
+        // 1. Determine dominant outer edge color (outlier-resistant)
+        getAverageColor(pixels, width, height, isHorizontalBar, avgColorOut)
+        val refR = avgColorOut[0]
+        val refG = avgColorOut[1]
+        val refB = avgColorOut[2]
+
+        // 2. If only black bars are enabled, reject non-black or chromatic outer edges
+        if (!detectColored && !isBlackReferenceColor(refR, refG, refB)) {
+            return AxisDetectionResult(
+                percentage = 0f,
+                certainty = 1f,
+                colorR = refR,
+                colorG = refG,
+                colorB = refB
+            )
+        }
+
+        // 3. Scan from both ends along each scanline
+        val topEdges = ArrayList<EdgePoint>(lineCount * 2)
+        val bottomEdges = ArrayList<EdgePoint>(lineCount * 2)
+        detectEdges(
+            pixels = pixels,
+            width = width,
+            height = height,
+            isHorizontalBar = isHorizontalBar,
+            lineCount = lineCount,
+            refR = refR,
+            refG = refG,
+            refB = refB,
+            topEdges = topEdges,
+            bottomEdges = bottomEdges
+        )
+
+        val allEdges = ArrayList<EdgePoint>(topEdges.size + bottomEdges.size).apply {
+            addAll(topEdges)
+            addAll(bottomEdges)
+        }
+
+        // 4. Filter outlier scanlines (subtitles/logos) and validate straightness + symmetry
+        val exceedsDeviation = getExceedsDeviationLimit(
+            edges = allEdges,
+            topEdges = topEdges,
+            bottomEdges = bottomEdges,
+            lineCount = lineCount,
+            maxSize = primaryLen
+        )
+
+        // 5. Compute bar percentage & certainty
+        val (percentage, certainty) = getPercentage(
+            exceedsDeviationLimit = exceedsDeviation,
+            maxSize = primaryLen,
+            edges = allEdges,
+            lineCount = lineCount,
+            currentPercentage = currentPercentage
+        )
+
+        val validCount = allEdges.count { !it.deviates }
+        val minRequiredRatio = (100f - allowedAnomaliesPercentage) / 100f
+        if (!(percentage != null && percentage < currentPercentage) &&
+            validCount.toFloat() / (lineCount * 2) < minRequiredRatio
+        ) {
+            return AxisDetectionResult(
+                percentage = null,
+                certainty = 0f,
+                colorR = refR,
+                colorG = refG,
+                colorB = refB
+            )
+        }
+
+        return AxisDetectionResult(
+            percentage = percentage,
+            certainty = certainty,
+            colorR = refR,
+            colorG = refG,
+            colorB = refB
+        )
     }
 
-    private fun luminance(pixel: Int): Float {
-        val r = (pixel shr 16 and 0xFF) / 255f
-        val g = (pixel shr 8 and 0xFF) / 255f
-        val b = (pixel and 0xFF) / 255f
-        return r * 0.2126f + g * 0.7152f + b * 0.0722f
+    /**
+     * Port of `getAverageColor(yAxis)`: samples 4 outer lines (2 per side) and iteratively trims
+     * samples furthest from the mean down to the tightest 25% cluster.
+     */
+    private fun getAverageColor(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        isHorizontalBar: Boolean,
+        outRgb: IntArray
+    ) {
+        val primaryLen = if (isHorizontalBar) height else width
+        val crossLen = if (isHorizontalBar) width else height
+
+        val near0 = if (primaryLen >= 64) 1 else 0
+        val near1 = (near0 + 1).coerceAtMost(primaryLen - 1)
+        val far1 = (primaryLen - 1 - near1).coerceAtLeast(0)
+        val far0 = (primaryLen - 1 - near0).coerceAtLeast(0)
+        val linesPrimary = intArrayOf(near0, near1, far1, far0)
+
+        val step = (crossLen / 28).coerceAtLeast(1)
+        val margin = (step * 2).coerceAtMost(crossLen / 4)
+
+        var count = 0
+        for (pCoord in linesPrimary) {
+            var cCoord = margin
+            while (cCoord <= crossLen - 1 - margin && count < MAX_COLOR_SAMPLES) {
+                val px = if (isHorizontalBar) {
+                    pixels[pCoord * width + cCoord]
+                } else {
+                    pixels[cCoord * width + pCoord]
+                }
+                sampleR[count] = (px ushr 16) and 0xFF
+                sampleG[count] = (px ushr 8) and 0xFF
+                sampleB[count] = px and 0xFF
+                sampleIndexes[count] = count
+                count++
+                cCoord += step
+            }
+        }
+
+        if (count == 0) {
+            outRgb[0] = 0; outRgb[1] = 0; outRgb[2] = 0
+            return
+        }
+
+        val minIncluded = (count / 4).coerceAtLeast(1)
+        val shrinkBy = (minIncluded / 2).coerceAtLeast(1)
+
+        var avgR = 0
+        var avgG = 0
+        var avgB = 0
+        var included = count
+
+        while (included >= minIncluded) {
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            for (i in 0 until included) {
+                val idx = sampleIndexes[i]
+                sumR += sampleR[idx]
+                sumG += sampleG[idx]
+                sumB += sampleB[idx]
+            }
+            avgR = (sumR + included / 2) / included
+            avgG = (sumG + included / 2) / included
+            avgB = (sumB + included / 2) / included
+
+            if (included - shrinkBy < minIncluded) break
+
+            for (i in 0 until count) {
+                val idx = sampleIndexes[i]
+                if (i < included) {
+                    sampleDiffs[idx] = abs(avgR - sampleR[idx]) +
+                        abs(avgG - sampleG[idx]) +
+                        abs(avgB - sampleB[idx])
+                } else {
+                    sampleDiffs[idx] += 1000
+                }
+            }
+
+            // Insertion sort on <=128 indices (zero allocations, fast on nearly-sorted passes)
+            for (i in 1 until count) {
+                val key = sampleIndexes[i]
+                val keyDiff = sampleDiffs[key]
+                var j = i - 1
+                while (j >= 0 && sampleDiffs[sampleIndexes[j]] > keyDiff) {
+                    sampleIndexes[j + 1] = sampleIndexes[j]
+                    j--
+                }
+                sampleIndexes[j + 1] = key
+            }
+
+            included -= shrinkBy
+        }
+
+        outRgb[0] = avgR
+        outRgb[1] = avgG
+        outRgb[2] = avgB
+    }
+
+    private fun isBlackReferenceColor(r: Int, g: Int, b: Int): Boolean {
+        // Tolerates both full-range (0..5) and limited/TV-range (16,16,16) black
+        val sum = r + g + b
+        if (sum > MAX_BLACK_REFERENCE_SUM) return false
+        return abs(r - g) <= MAX_BLACK_CHANNEL_DIFF &&
+            abs(g - b) <= MAX_BLACK_CHANNEL_DIFF &&
+            abs(b - r) <= MAX_BLACK_CHANNEL_DIFF
+    }
+
+    private fun detectEdges(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        isHorizontalBar: Boolean,
+        lineCount: Int,
+        refR: Int,
+        refG: Int,
+        refB: Int,
+        topEdges: MutableList<EdgePoint>,
+        bottomEdges: MutableList<EdgePoint>
+    ) {
+        val primaryLen = if (isHorizontalBar) height else width
+        val crossLen = if (isHorizontalBar) width else height
+        val middleY = primaryLen / 2
+        val middleYOffset = (primaryLen * 10 / 512).coerceAtLeast(2)
+        val ignoreEdge = (primaryLen / 128).coerceIn(0, 2)
+        val largeStep = (primaryLen / 128).coerceIn(1, 4)
+
+        val avgLineRange = ((crossLen * 9) / 512).coerceIn(3, 9).let { if (it % 2 == 0) it + 1 else it }
+        val avgLineStride = if (crossLen >= 256) 2 else 1
+
+        val limits = getMaxDeviationLimits(refR, refG, refB)
+
+        for (s in 0 until lineCount) {
+            val x = scanlinesX[s]
+
+            // --- Scan from top / left inward ---
+            var step = largeStep
+            var wasDeviating = false
+            var wasUncertain = false
+            var mostCertainEdge: EdgePoint? = null
+            var detectedEdges = 0
+
+            var y = ignoreEdge
+            while (y < primaryLen) {
+                if (wasUncertain) {
+                    wasUncertain = false
+                    step = 1
+                }
+
+                getAverageLineColor(
+                    pixels, width, height, isHorizontalBar,
+                    x, y, avgLineRange, avgLineStride, lineColorOut
+                )
+                val limitNotReached = y < middleY - middleYOffset - 1
+                if (!limitNotReached || detectedEdges > MAX_CERTAINTY_CHECKS) {
+                    val best = mostCertainEdge
+                    if (best != null && best.certainty > MIN_CERTAINTY) {
+                        best.deviates = false
+                    } else {
+                        topEdges.add(EdgePoint(xIndex = x, yIndex = 0, certainty = 0f, deviates = true))
+                    }
+                    break
+                }
+
+                val isDeviating = !isColorWithinMaxDeviation(
+                    lineColorOut[0], lineColorOut[1], lineColorOut[2],
+                    refR, refG, refB, limits
+                )
+
+                if (wasDeviating && !isDeviating) {
+                    wasDeviating = false
+                    y += step
+                    continue
+                }
+                if (wasDeviating == isDeviating) {
+                    y += step
+                    continue
+                }
+
+                // Backtrack and switch from coarse step to 1px precision
+                if (y > ignoreEdge && step == largeStep && largeStep > 1) {
+                    y = (y - step).coerceAtLeast(ignoreEdge)
+                    step = 1
+                    continue
+                }
+
+                val certainty = getCertainty(
+                    pixels, width, height, isHorizontalBar,
+                    pointX = x, pointY = y, yDirection = 1,
+                    refR = refR, refG = refG, refB = refB, limits = limits
+                )
+                detectedEdges++
+
+                if (certainty < SURE_CERTAINTY) {
+                    wasUncertain = true
+                    wasDeviating = true
+                    val candidate = EdgePoint(xIndex = x, yIndex = y, certainty = certainty, deviates = true)
+                    topEdges.add(candidate)
+                    if (mostCertainEdge == null || certainty > mostCertainEdge.certainty) {
+                        mostCertainEdge = candidate
+                    }
+                    y += step
+                    continue
+                }
+
+                topEdges.add(EdgePoint(xIndex = x, yIndex = y, certainty = certainty, deviates = false))
+                break
+            }
+
+            // --- Scan from bottom / right inward ---
+            step = largeStep
+            wasDeviating = false
+            wasUncertain = false
+            mostCertainEdge = null
+            detectedEdges = 0
+
+            y = primaryLen - 1 - ignoreEdge
+            while (y >= 0) {
+                if (wasUncertain) {
+                    wasUncertain = false
+                    step = 1
+                }
+
+                getAverageLineColor(
+                    pixels, width, height, isHorizontalBar,
+                    x, y, avgLineRange, avgLineStride, lineColorOut
+                )
+                val limitNotReached = y > middleY + middleYOffset
+                if (!limitNotReached || detectedEdges > MAX_CERTAINTY_CHECKS) {
+                    val best = mostCertainEdge
+                    if (best != null && best.certainty > MIN_CERTAINTY) {
+                        best.deviates = false
+                    } else {
+                        bottomEdges.add(EdgePoint(xIndex = x, yIndex = 0, certainty = 0f, deviates = true))
+                    }
+                    break
+                }
+
+                val isDeviating = !isColorWithinMaxDeviation(
+                    lineColorOut[0], lineColorOut[1], lineColorOut[2],
+                    refR, refG, refB, limits
+                )
+
+                if (wasDeviating && !isDeviating) {
+                    wasDeviating = false
+                    y -= step
+                    continue
+                }
+                if (wasDeviating == isDeviating) {
+                    y -= step
+                    continue
+                }
+
+                if (y < primaryLen - 1 - ignoreEdge && step == largeStep && largeStep > 1) {
+                    y = (y + step).coerceAtMost(primaryLen - 1 - ignoreEdge)
+                    step = 1
+                    continue
+                }
+
+                val certainty = getCertainty(
+                    pixels, width, height, isHorizontalBar,
+                    pointX = x, pointY = y, yDirection = -1,
+                    refR = refR, refG = refG, refB = refB, limits = limits
+                )
+                detectedEdges++
+                val barDepth = primaryLen - 1 - y
+
+                if (certainty < SURE_CERTAINTY) {
+                    wasUncertain = true
+                    wasDeviating = true
+                    val candidate = EdgePoint(xIndex = x, yIndex = barDepth, certainty = certainty, deviates = true)
+                    bottomEdges.add(candidate)
+                    if (mostCertainEdge == null || certainty > mostCertainEdge.certainty) {
+                        mostCertainEdge = candidate
+                    }
+                    y -= step
+                    continue
+                }
+
+                bottomEdges.add(EdgePoint(xIndex = x, yIndex = barDepth, certainty = certainty, deviates = false))
+                break
+            }
+        }
+    }
+
+    private fun getAverageLineColor(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        isHorizontalBar: Boolean,
+        crossCenter: Int,
+        primaryCoord: Int,
+        range: Int,
+        stride: Int,
+        outRgb: IntArray
+    ) {
+        val crossLen = if (isHorizontalBar) width else height
+        val primaryLen = if (isHorizontalBar) height else width
+        val clampedP = primaryCoord.coerceIn(0, primaryLen - 1)
+        val half = (range - 1) / 2
+
+        var sumR = 0
+        var sumG = 0
+        var sumB = 0
+        for (i in 0 until range) {
+            val c = (crossCenter + (i - half) * stride).coerceIn(0, crossLen - 1)
+            val px = if (isHorizontalBar) {
+                pixels[clampedP * width + c]
+            } else {
+                pixels[c * width + clampedP]
+            }
+            sumR += (px ushr 16) and 0xFF
+            sumG += (px ushr 8) and 0xFF
+            sumB += px and 0xFF
+        }
+        outRgb[0] = (sumR + range / 2) / range
+        outRgb[1] = (sumG + range / 2) / range
+        outRgb[2] = (sumB + range / 2) / range
+    }
+
+    /**
+     * Port of `getCertainty`: evaluates a 2D neighborhood around `(pointX, pointY)`.
+     * Pixels on the bar side must match the reference color; pixels on the content side must
+     * deviate significantly from it.
+     */
+    private fun getCertainty(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        isHorizontalBar: Boolean,
+        pointX: Int,
+        pointY: Int,
+        yDirection: Int,
+        refR: Int,
+        refG: Int,
+        refB: Int,
+        limits: DeviationLimits
+    ): Float {
+        val primaryLen = if (isHorizontalBar) height else width
+        val crossLen = if (isHorizontalBar) width else height
+
+        val yRange = (primaryLen * 8 / 512).coerceIn(2, 8)
+        val xRange = (crossLen * 6 / 512).coerceIn(1, 6)
+        val stepY = if (yRange >= 6) 2 else 1
+        val stepX = if (xRange >= 4) 2 else 1
+
+        val outsideDepth = (yRange / 2).coerceAtLeast(1)
+        val insideDepth = (yRange * 3 / 2).coerceAtLeast(3)
+
+        var score = 0f
+        var samples = 0
+
+        var dx = -xRange
+        while (dx <= xRange) {
+            val cx = pointX + dx
+            var dy = -outsideDepth
+            while (dy <= insideDepth) {
+                val py = pointY + dy * yDirection
+                val expectInBar = dy < 0
+
+                val r: Int
+                val g: Int
+                val b: Int
+                if (cx in 0 until crossLen && py in 0 until primaryLen) {
+                    val px = if (isHorizontalBar) {
+                        pixels[py * width + cx]
+                    } else {
+                        pixels[cx * width + py]
+                    }
+                    r = (px ushr 16) and 0xFF
+                    g = (px ushr 8) and 0xFF
+                    b = px and 0xFF
+                } else {
+                    // Outside image bounds is treated as matching the bar color (same as original)
+                    r = refR; g = refG; b = refB
+                }
+
+                if (expectInBar) {
+                    if (isColorWithinMaxDeviation(r, g, b, refR, refG, refB, limits)) {
+                        score += 1f
+                    }
+                } else {
+                    val hueDev = abs(r - refR) + abs(g - refG) + abs(b - refB)
+                    val brightDev = abs((r + g + b) - (refR + refG + refB))
+                    val devScore = ((hueDev + brightDev) / limits.score / 0.05f)
+                        .coerceIn(0f, 1f - MIN_DEVIATION_SCORE)
+                    score += MIN_DEVIATION_SCORE + devScore
+                }
+
+                samples++
+                dy += stepY
+            }
+            dx += stepX
+        }
+
+        if (samples == 0) return 0f
+        val half = samples * 0.5f
+        val certainty = ((score - half) / half).coerceIn(0f, 1f)
+        return easeInOutQuad(certainty)
+    }
+
+    /**
+     * Port of `getExceedsDeviationLimit`: iteratively drops outlier scanlines (e.g. subtitles or
+     * corner logos) up to `allowedAnomaliesPercentage`, then validates side straightness and
+     * top/bottom (or left/right) symmetry.
+     */
+    private fun getExceedsDeviationLimit(
+        edges: MutableList<EdgePoint>,
+        topEdges: List<EdgePoint>,
+        bottomEdges: List<EdgePoint>,
+        lineCount: Int,
+        maxSize: Int
+    ): Boolean {
+        if (topEdges.none { !it.deviates } || bottomEdges.none { !it.deviates }) {
+            return true
+        }
+
+        val threshold = lineCount * 2 * (1f - (allowedAnomaliesPercentage - 10f) / 100f)
+        if (edges.count { !it.deviates } < threshold) {
+            return true
+        }
+
+        // Iteratively discard the single scanline furthest from the mean until at threshold
+        while (edges.count { !it.deviates } > threshold) {
+            var sum = 0f
+            var cnt = 0
+            for (e in edges) {
+                if (!e.deviates) {
+                    sum += e.yIndex
+                    cnt++
+                }
+            }
+            if (cnt == 0) break
+            val avg = sum / cnt
+            var worst: EdgePoint? = null
+            var worstGap = -1f
+            for (e in edges) {
+                if (!e.deviates) {
+                    val gap = abs(avg - e.yIndex)
+                    if (gap > worstGap) {
+                        worstGap = gap
+                        worst = e
+                    }
+                }
+            }
+            worst?.deviates = true
+        }
+
+        val validTop = topEdges.filter { !it.deviates }
+        val validBottom = bottomEdges.filter { !it.deviates }
+        if (validTop.isEmpty() || validBottom.isEmpty()) return true
+
+        // Minimum pixel tolerance prevents 1px quantization on 128x72 from rejecting clean bars
+        val maxAllowedSideDeviation = max(maxSize * 0.008f, 1.5f)
+        val maxTopDev = (validTop.maxOf { it.yIndex } - validTop.minOf { it.yIndex }).toFloat()
+        val maxBottomDev = (validBottom.maxOf { it.yIndex } - validBottom.minOf { it.yIndex }).toFloat()
+        if (maxTopDev > maxAllowedSideDeviation && maxBottomDev > maxAllowedSideDeviation) {
+            return true
+        }
+
+        val avgTop = validTop.sumOf { it.yIndex }.toFloat() / validTop.size
+        val avgBottom = validBottom.sumOf { it.yIndex }.toFloat() / validBottom.size
+        val sidesDeviation = abs(avgTop - avgBottom)
+
+        val maxAllowedDeviation = max(
+            maxSize * (0.003f + allowedUnevenBarsPercentage * 0.0008f),
+            2f
+        )
+        val minSideForAsymmetry = max(maxSize * 0.016f, 2f)
+        val maxAllowedSidesDeviation = if (avgTop < minSideForAsymmetry || avgBottom < minSideForAsymmetry) {
+            2f
+        } else {
+            maxAllowedDeviation
+        }
+        if (sidesDeviation > maxAllowedSidesDeviation) {
+            return true
+        }
+
+        val allValid = edges.filter { !it.deviates }
+        val maxAllDev = (allValid.maxOf { it.yIndex } - allValid.minOf { it.yIndex }).toFloat()
+        return maxAllDev > maxAllowedDeviation
+    }
+
+    private fun getPercentage(
+        exceedsDeviationLimit: Boolean,
+        maxSize: Int,
+        edges: List<EdgePoint>,
+        lineCount: Int,
+        currentPercentage: Float
+    ): Pair<Float?, Float> {
+        val lowerSizeThreshold = maxSize * ((currentPercentage - 2f) / 100f)
+        val baseOffsetPercentage = 0.3f
+        var certainty = 1f
+        var size: Float
+
+        if (exceedsDeviationLimit) {
+            val uncertainLower = edges.filter { it.certainty > 0.02f && it.yIndex < lowerSizeThreshold }
+            if (uncertainLower.size.toFloat() / (lineCount * 2) < 0.3f) {
+                return null to 0f
+            }
+            certainty = uncertainLower.sumOf { it.certainty.toDouble() }.toFloat() / uncertainLower.size
+            size = uncertainLower.minOf { it.yIndex }.toFloat()
+            if (size > 0f) {
+                size += maxSize * (offsetPercentage / 100f)
+            }
+        } else {
+            val sortedValid = edges.filter { !it.deviates }.sortedBy { it.yIndex }
+            if (sortedValid.isEmpty()) return null to 0f
+            val upperHalf = sortedValid.subList(sortedValid.size / 2, sortedValid.size)
+            size = upperHalf.sumOf { it.yIndex }.toFloat() / upperHalf.size
+            if (size > 0f) {
+                size += maxSize * ((baseOffsetPercentage + offsetPercentage) / 100f)
+            }
+        }
+
+        val rawPct = ((size / maxSize) * 10000f).roundToInt() / 100f
+        val clampedPct = min(rawPct.coerceAtLeast(0f), MAX_BAR_PERCENTAGE)
+        return clampedPct to certainty
+    }
+
+    /**
+     * Port of `averagePercentage`: groups recent history measurements within `GROUP_BY_PERCENTAGE`,
+     * requires a clear majority shift before changing the active bar size, and resets cleanly
+     * when the bar color changes dramatically (when `detectColored` is enabled).
+     */
+    private fun averagePercentage(
+        info: AxisDetectionResult,
+        state: AxisState,
+        minPercentage: Float
+    ): Float? {
+        var percentage = info.percentage
+        var certainty = info.certainty
+        val currentPercentage = state.currentPercentage
+        val history = state.history
+
+        var colorChanged = false
+        if (state.hasColor) {
+            val colorDiff = abs(state.colorR - info.colorR) +
+                abs(state.colorG - info.colorG) +
+                abs(state.colorB - info.colorB)
+            if (colorDiff > COLOR_CHANGE_THRESHOLD) {
+                if (percentage == null || certainty < 0.8f) percentage = 0f
+                certainty = 1f
+                colorChanged = true
+            }
+        }
+
+        if (percentage == null) {
+            if (history.isEmpty() && (currentPercentage == null || currentPercentage == 0f)) {
+                history.add(HistoryEntry(0f, 1f, info.colorR, info.colorG, info.colorB))
+                return 0f
+            }
+            return null
+        }
+
+        val detectedPercentage = percentage
+        val combined = ArrayList<HistoryEntry>(history.size + 1).apply {
+            addAll(history)
+            add(HistoryEntry(detectedPercentage, certainty, info.colorR, info.colorG, info.colorB))
+        }
+        for (item in combined) {
+            var occ = 0
+            for (other in combined) {
+                if (abs(item.percentage - other.percentage) < GROUP_BY_PERCENTAGE) occ++
+            }
+            item.occurrences = occ
+        }
+
+        var resolved: Float? = percentage
+        if (!colorChanged) {
+            var dominant = combined[0]
+            for (i in 1 until combined.size) {
+                if (combined[i].occurrences > dominant.occurrences) {
+                    dominant = combined[i]
+                }
+            }
+            resolved = dominant.percentage
+
+            if (currentPercentage != null && resolved != currentPercentage) {
+                val dominantOcc = dominant.occurrences
+                val currentOcc = combined.firstOrNull {
+                    abs(it.percentage - currentPercentage) < GROUP_BY_PERCENTAGE
+                }?.occurrences ?: 0
+                if (dominantOcc - currentOcc <= history.size / 2) {
+                    resolved = currentPercentage
+                }
+            }
+        }
+
+        if (currentPercentage != null && resolved != null) {
+            val adjustment = resolved - currentPercentage
+            if (resolved != 0f && adjustment > -MAX_DIVERGENCE_PERCENTAGE && adjustment <= 0f) {
+                val rawAdj = detectedPercentage - currentPercentage
+                resolved = if (rawAdj > -MAX_DIVERGENCE_PERCENTAGE && rawAdj <= 0f) {
+                    null
+                } else {
+                    currentPercentage
+                }
+            }
+        }
+
+        val ignoreRecurringLower = currentPercentage != null &&
+            resolved != null &&
+            resolved < currentPercentage &&
+            history.any { abs(currentPercentage - it.percentage) < GROUP_BY_PERCENTAGE } &&
+            history.any { abs(detectedPercentage - it.percentage) < GROUP_BY_PERCENTAGE }
+
+        if (colorChanged && resolved != null && resolved != currentPercentage) {
+            history.retainAll { abs(it.percentage - resolved) < MAX_DIVERGENCE_PERCENTAGE }
+        }
+
+        history.add(HistoryEntry(detectedPercentage, certainty, info.colorR, info.colorG, info.colorB))
+        if (history.size > historySize) {
+            history.subList(0, history.size - historySize).clear()
+        }
+
+        if (ignoreRecurringLower || resolved == null) return null
+        return if (resolved < minPercentage) 0f else resolved
+    }
+
+    private fun getMaxDeviationLimits(r: Int, g: Int, b: Int): DeviationLimits {
+        val brightness = r + g + b
+        return when {
+            brightness > 500 -> MAX_LIGHT_DEVIATION
+            brightness > 20 -> MAX_DARK_DEVIATION
+            else -> MAX_BLACK_DEVIATION
+        }
+    }
+
+    private fun isColorWithinMaxDeviation(
+        r: Int, g: Int, b: Int,
+        refR: Int, refG: Int, refB: Int,
+        limits: DeviationLimits
+    ): Boolean {
+        val hueDev = abs(r - refR) + abs(g - refG) + abs(b - refB)
+        val brightDev = abs((r + g + b) - (refR + refG + refB))
+        return hueDev <= limits.hue &&
+            brightDev <= limits.brightness &&
+            hueDev + brightDev <= limits.sum
+    }
+
+    private fun easeInOutQuad(x: Float): Float {
+        return if (x < 0.5f) {
+            2f * x * x
+        } else {
+            val t = -2f * x + 2f
+            1f - (t * t) * 0.5f
+        }
     }
 
     private fun lerp(start: Float, stop: Float, amount: Float): Float {
@@ -197,8 +1021,44 @@ internal class LetterboxDetector(
     }
 
     fun reset() {
-        history.clear()
+        horizontalState.reset()
+        verticalState.reset()
         currentBounds = CropBounds()
         targetBounds = CropBounds()
+        xOffsetIndex = 0
+        lastDetectionTimeMs = -1L
+        lastChangeTimeMs = -1L
+        currentThrottleMs = 0L
+    }
+
+    private companion object {
+        const val SCANLINES_AMOUNT = 5
+        const val MIN_DIMENSION = 16
+        const val MAX_COLOR_SAMPLES = 160
+
+        const val MIN_DEVIATION_SCORE = 0.25f
+        const val MIN_CERTAINTY = 0.65f
+        const val SURE_CERTAINTY = 0.65f
+        const val MAX_CERTAINTY_CHECKS = 3
+
+        const val MIN_BAR_PERCENTAGE = 1.25f
+        const val MAX_BAR_PERCENTAGE = 38f
+        const val MAX_BAR_FRACTION = MAX_BAR_PERCENTAGE / 100f
+        const val GROUP_BY_PERCENTAGE = 0.5f
+        const val MAX_DIVERGENCE_PERCENTAGE = 0.75f
+        const val COLOR_CHANGE_THRESHOLD = 50
+        const val LARGE_CHANGE_THRESHOLD = 0.5f
+
+        const val MAX_BLACK_REFERENCE_SUM = 48
+        const val MAX_BLACK_CHANNEL_DIFF = 8
+
+        const val THROTTLE_WARMUP_MS = 3000L
+        const val THROTTLE_STABLE_MS = 10000L
+        const val THROTTLE_MEDIUM_MS = 300L
+        const val THROTTLE_IDLE_MS = 600L
+
+        val MAX_BLACK_DEVIATION = DeviationLimits(hue = 16, brightness = 8, sum = 20, score = 155f * 6f)
+        val MAX_DARK_DEVIATION = DeviationLimits(hue = 22, brightness = 22, sum = 36, score = 155f * 6f)
+        val MAX_LIGHT_DEVIATION = DeviationLimits(hue = 32, brightness = 64, sum = 86, score = 255f * 6f)
     }
 }
