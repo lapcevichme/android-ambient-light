@@ -11,10 +11,15 @@ import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.Parcel
 import android.os.Parcelable
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.PixelCopy
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.View.OnLayoutChangeListener
@@ -74,8 +79,12 @@ class AmbientBackdropView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
+            syncPreDrawListener()
             if (value) {
                 captureAttachedFrame()
+                startSurfaceCopyLoop(immediate = true)
+            } else {
+                stopSurfaceCopyLoop()
             }
             postInvalidateOnAnimation()
         }
@@ -211,6 +220,9 @@ class AmbientBackdropView @JvmOverloads constructor(
                 ambientShader?.updateCrop(zeroCrop)
                 fallbackLastCrop = zeroCrop
                 refreshFallbackBuffer()
+            } else {
+                captureAttachedFrame()
+                startSurfaceCopyLoop(immediate = true)
             }
             postInvalidateOnAnimation()
         }
@@ -238,7 +250,10 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     /**
      * Maximum capture/update rate in frames per second for attached video views.
-     * Set to `0` (or negative) to disable throttling and process every incoming video frame.
+     *
+     * For [InterceptingTextureView], setting `<= 0` disables throttling and processes every incoming
+     * video frame. For [SurfaceView] (which polls frames asynchronously via [PixelCopy]), `<= 0`
+     * falls back to 30 fps.
      */
     var maxFps: Int = 30
 
@@ -397,7 +412,9 @@ class AmbientBackdropView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
+    private var attachedVideoViewRef: WeakReference<View>? = null
     private var attachedTextureViewRef: WeakReference<InterceptingTextureView>? = null
+    private var attachedSurfaceViewRef: WeakReference<SurfaceView>? = null
     private var attachedLayoutListener: OnLayoutChangeListener? = null
     private var attachedPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
     private var observedViewTreeObserver: ViewTreeObserver? = null
@@ -410,6 +427,23 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var lastCapturedFrameTimeNs = 0L
     private val videoLocation = IntArray(2)
     private val backdropLocation = IntArray(2)
+
+    // SurfaceView PixelCopy state (asynchronous capture on a dedicated HandlerThread)
+    private var surfaceHolderCallback: SurfaceHolder.Callback? = null
+    private var pixelCopyThread: HandlerThread? = null
+    private var pixelCopyHandler: Handler? = null
+    private val surfaceCopyBuffers = arrayOfNulls<Bitmap>(2)
+    private var surfaceCopyBufferIndex = 0
+    private var surfaceCopyInFlight = false
+    private var surfaceCopyScheduled = false
+    private var surfaceCopySessionId = 0
+    private var hasSurfaceFrameHash = false
+    private var lastSurfaceFrameHash = 0L
+    private var staticSurfaceSinceMs = 0L
+    private val surfaceCopyRunnable = Runnable {
+        surfaceCopyScheduled = false
+        requestSurfacePixelCopy()
+    }
 
     /**
      * Connects an [InterceptingTextureView] directly to this backdrop for classic Android Views / XML layouts.
@@ -428,7 +462,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         require(downsampleWidth > 0 && downsampleHeight > 0) {
             "Downsample dimensions must be positive (got ${downsampleWidth}x${downsampleHeight})"
         }
-        detachTextureView()
+        detachAllVideoViews()
+        attachedVideoViewRef = WeakReference(textureView)
         attachedTextureViewRef = WeakReference(textureView)
         attachedDownsampleWidth = downsampleWidth
         attachedDownsampleHeight = downsampleHeight
@@ -445,57 +480,317 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Detaches the previously connected [InterceptingTextureView] and releases listeners and buffers.
      */
     fun detachTextureView() {
+        if (attachedTextureViewRef != null) {
+            detachAllVideoViews()
+        }
+    }
+
+    /**
+     * Connects a [SurfaceView] to this backdrop using asynchronous [PixelCopy] capture on a background
+     * [HandlerThread].
+     *
+     * Compared to [attachTextureView], [SurfaceView] renders through a hardware overlay (lower battery
+     * usage and no synchronous GPU readback on the UI thread), at the cost of a ~1-frame latency/lag
+     * during rapid scrolling or animations. DRM-protected content (`FLAG_SECURE` / Widevine L1) is
+     * still blocked by the OS and will silently skip frames.
+     *
+     * Capture rate is governed by [maxFps] (falling back to 30 fps when `maxFps <= 0`).
+     */
+    @JvmOverloads
+    fun attachSurfaceView(
+        surfaceView: SurfaceView,
+        downsampleWidth: Int = 128,
+        downsampleHeight: Int = 72
+    ) {
+        require(downsampleWidth > 0 && downsampleHeight > 0) {
+            "Downsample dimensions must be positive (got ${downsampleWidth}x${downsampleHeight})"
+        }
+        detachAllVideoViews()
+        attachedVideoViewRef = WeakReference(surfaceView)
+        attachedSurfaceViewRef = WeakReference(surfaceView)
+        attachedDownsampleWidth = downsampleWidth
+        attachedDownsampleHeight = downsampleHeight
+
+        if (isAttachedToWindow) {
+            registerAttachedListeners(overwriteExisting = true)
+            syncAttachedVideoCoordinates()
+            post { syncAttachedVideoCoordinates() }
+        }
+    }
+
+    /**
+     * Detaches the previously connected [SurfaceView], stops [PixelCopy] polling, and releases its
+     * background [HandlerThread] and buffers.
+     */
+    fun detachSurfaceView() {
+        if (attachedSurfaceViewRef != null) {
+            detachAllVideoViews()
+        }
+    }
+
+    private fun detachAllVideoViews() {
         unregisterAttachedListeners()
+        attachedVideoViewRef = null
         attachedTextureViewRef = null
+        attachedSurfaceViewRef = null
         attachedFrameBuffer = null
+        surfaceCopyBuffers[0] = null
+        surfaceCopyBuffers[1] = null
+        resetSurfaceIdleState()
         pendingOverwriteExisting = false
         lastCapturedFrameTimeNs = 0L
     }
 
+    private fun resetSurfaceIdleState() {
+        hasSurfaceFrameHash = false
+        lastSurfaceFrameHash = 0L
+        staticSurfaceSinceMs = 0L
+    }
+
     private fun registerAttachedListeners(overwriteExisting: Boolean) {
-        val textureView = attachedTextureViewRef?.get() ?: return
         if (listenersRegistered) return
-        pendingOverwriteExisting = false
-        if (!overwriteExisting && textureView.onFrameUpdatedListener != null &&
-            textureView.onFrameUpdatedListener !== attachedFrameListener
-        ) {
-            // Another AmbientBackdropView has taken ownership of this TextureView
-            attachedTextureViewRef = null
-            return
-        }
+        val textureView = attachedTextureViewRef?.get()
+        val surfaceView = attachedSurfaceViewRef?.get()
+        val videoView: View = textureView ?: surfaceView ?: return
 
-        val buffer = attachedFrameBuffer?.takeIf {
-            it.width == attachedDownsampleWidth && it.height == attachedDownsampleHeight
-        } ?: createBitmap(attachedDownsampleWidth, attachedDownsampleHeight).also {
-            attachedFrameBuffer = it
-        }
+        if (textureView != null) {
+            pendingOverwriteExisting = false
+            if (!overwriteExisting && textureView.onFrameUpdatedListener != null &&
+                textureView.onFrameUpdatedListener !== attachedFrameListener
+            ) {
+                // Another AmbientBackdropView has taken ownership of this TextureView
+                attachedVideoViewRef = null
+                attachedTextureViewRef = null
+                return
+            }
 
-        val frameListener: (TextureView) -> Unit = { view ->
-            captureFrameFrom(view, buffer)
+            val buffer = attachedFrameBuffer?.takeIf {
+                it.width == attachedDownsampleWidth && it.height == attachedDownsampleHeight
+            } ?: createBitmap(attachedDownsampleWidth, attachedDownsampleHeight).also {
+                attachedFrameBuffer = it
+            }
+
+            val frameListener: (TextureView) -> Unit = { view ->
+                captureFrameFrom(view, buffer)
+            }
+            attachedFrameListener = frameListener
+            textureView.onFrameUpdatedListener = frameListener
+        } else if (surfaceView != null) {
+            ensurePixelCopyThread()
+            val callback = object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    startSurfaceCopyLoop(immediate = true)
+                }
+
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    syncAttachedVideoCoordinates()
+                    startSurfaceCopyLoop(immediate = true)
+                }
+
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    stopSurfaceCopyLoop()
+                }
+            }
+            surfaceHolderCallback = callback
+            surfaceView.holder.addCallback(callback)
         }
-        attachedFrameListener = frameListener
-        textureView.onFrameUpdatedListener = frameListener
 
         val listener = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             syncAttachedVideoCoordinates()
         }
         attachedLayoutListener = listener
-        textureView.addOnLayoutChangeListener(listener)
+        videoView.addOnLayoutChangeListener(listener)
         addOnLayoutChangeListener(listener)
 
-        val preDrawListener = ViewTreeObserver.OnPreDrawListener {
-            if (isAmbientEnabled && isShown && attachedTextureViewRef?.get()?.isShown == true) {
-                syncAttachedVideoCoordinates()
-            }
-            true
-        }
-        attachedPreDrawListener = preDrawListener
-        val vto = viewTreeObserver
-        if (vto.isAlive) {
-            vto.addOnPreDrawListener(preDrawListener)
-            observedViewTreeObserver = vto
-        }
         listenersRegistered = true
+        syncPreDrawListener()
+
+        if (surfaceView != null && isAmbientEnabled && isShown) {
+            startSurfaceCopyLoop()
+        }
+    }
+
+    private fun syncPreDrawListener() {
+        val shouldListen = listenersRegistered && isAmbientEnabled && isAttachedToWindow && isShown
+        if (shouldListen && attachedPreDrawListener == null) {
+            val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+                if (isAmbientEnabled && isShown && attachedVideoViewRef?.get()?.isShown == true) {
+                    syncAttachedVideoCoordinates()
+                }
+                true
+            }
+            val vto = viewTreeObserver
+            if (vto.isAlive) {
+                vto.addOnPreDrawListener(preDrawListener)
+                attachedPreDrawListener = preDrawListener
+                observedViewTreeObserver = vto
+            }
+        } else if (!shouldListen && attachedPreDrawListener != null) {
+            unregisterPreDrawListener()
+        }
+    }
+
+    private fun unregisterPreDrawListener() {
+        attachedPreDrawListener?.let { preDraw ->
+            val savedVto = observedViewTreeObserver
+            if (savedVto != null && savedVto.isAlive) {
+                savedVto.removeOnPreDrawListener(preDraw)
+            } else if (viewTreeObserver.isAlive) {
+                viewTreeObserver.removeOnPreDrawListener(preDraw)
+            }
+        }
+        attachedPreDrawListener = null
+        observedViewTreeObserver = null
+    }
+
+    private fun ensurePixelCopyThread() {
+        if (pixelCopyThread?.isAlive == true && pixelCopyHandler != null) return
+        val thread = HandlerThread("AmbientPixelCopy").apply { start() }
+        pixelCopyThread = thread
+        pixelCopyHandler = Handler(thread.looper)
+    }
+
+    private fun releasePixelCopyThread() {
+        pixelCopyHandler?.removeCallbacksAndMessages(null)
+        pixelCopyThread?.quitSafely()
+        pixelCopyThread = null
+        pixelCopyHandler = null
+    }
+
+    private fun startSurfaceCopyLoop(immediate: Boolean = false) {
+        if (immediate) {
+            resetSurfaceIdleState()
+        }
+        if (!listenersRegistered || attachedSurfaceViewRef?.get() == null) return
+        if (!isAmbientEnabled || !isAttachedToWindow || !isShown) return
+        if (surfaceCopyInFlight) return
+        if (!immediate && surfaceCopyScheduled) return
+        scheduleNextSurfaceCopy(0L)
+    }
+
+    private fun stopSurfaceCopyLoop(resetInFlight: Boolean = false) {
+        surfaceCopySessionId++
+        removeCallbacks(surfaceCopyRunnable)
+        surfaceCopyScheduled = false
+        if (resetInFlight) {
+            surfaceCopyInFlight = false
+        }
+    }
+
+    private fun scheduleNextSurfaceCopy(delayMs: Long) {
+        if (!listenersRegistered || attachedSurfaceViewRef?.get() == null) return
+        if (!isAmbientEnabled || !isAttachedToWindow || !isShown) return
+        removeCallbacks(surfaceCopyRunnable)
+        surfaceCopyScheduled = true
+        if (delayMs <= 0L) {
+            post(surfaceCopyRunnable)
+        } else {
+            postDelayed(surfaceCopyRunnable, delayMs)
+        }
+    }
+
+    private fun requestSurfacePixelCopy() {
+        if (!listenersRegistered || !isAmbientEnabled || !isAttachedToWindow || !isShown) return
+        if (surfaceCopyInFlight) return
+        val surfaceView = attachedSurfaceViewRef?.get() ?: return
+        if (!surfaceView.isAttachedToWindow || !surfaceView.isShown ||
+            surfaceView.width <= 0 || surfaceView.height <= 0
+        ) {
+            scheduleNextSurfaceCopy(SURFACE_ERROR_BACKOFF_MS)
+            return
+        }
+        val surface = surfaceView.holder.surface
+        if (surface == null || !surface.isValid) {
+            return
+        }
+        ensurePixelCopyThread()
+        val copyHandler = pixelCopyHandler ?: return
+
+        val bufIdx = surfaceCopyBufferIndex
+        surfaceCopyBufferIndex = bufIdx xor 1
+        val buffer = surfaceCopyBuffers[bufIdx]?.takeIf {
+            it.width == attachedDownsampleWidth && it.height == attachedDownsampleHeight
+        } ?: createBitmap(attachedDownsampleWidth, attachedDownsampleHeight).also {
+            surfaceCopyBuffers[bufIdx] = it
+        }
+
+        val session = surfaceCopySessionId
+        val startMs = SystemClock.uptimeMillis()
+        surfaceCopyInFlight = true
+        try {
+            PixelCopy.request(
+                surfaceView,
+                buffer,
+                { copyResult ->
+                    val frameHash = if (copyResult == PixelCopy.SUCCESS) {
+                        computeSurfaceFrameHash(buffer)
+                    } else {
+                        0L
+                    }
+                    post {
+                        surfaceCopyInFlight = false
+                        if (session != surfaceCopySessionId) {
+                            // Previous session was stopped; if a newer session is active, kick it off now
+                            startSurfaceCopyLoop(immediate = true)
+                            return@post
+                        }
+                        if (copyResult == PixelCopy.SUCCESS) {
+                            val nowMs = SystemClock.uptimeMillis()
+                            val isSameFrame = hasSurfaceFrameHash && frameHash == lastSurfaceFrameHash
+                            if (!isSameFrame) {
+                                hasSurfaceFrameHash = true
+                                lastSurfaceFrameHash = frameHash
+                                staticSurfaceSinceMs = nowMs
+                            }
+                            val isSettled = !isLetterboxDetectionEnabled || letterboxDetector.isSettled
+                            val isIdle = isSameFrame && isSettled &&
+                                (nowMs - staticSurfaceSinceMs) >= SURFACE_IDLE_DELAY_MS
+
+                            if (isIdle) {
+                                scheduleNextSurfaceCopy(SURFACE_IDLE_INTERVAL_MS)
+                            } else {
+                                processFrame(buffer)
+                                val effectiveFps = if (maxFps > 0) maxFps else DEFAULT_SURFACE_COPY_FPS
+                                val intervalMs = (1000L / effectiveFps).coerceAtLeast(1L)
+                                val elapsedMs = (SystemClock.uptimeMillis() - startMs).coerceAtLeast(0L)
+                                scheduleNextSurfaceCopy((intervalMs - elapsedMs).coerceAtLeast(0L))
+                            }
+                        } else {
+                            // Back off quietly on DRM (FLAG_SECURE), paused surfaces, or transient errors
+                            scheduleNextSurfaceCopy(SURFACE_ERROR_BACKOFF_MS)
+                        }
+                    }
+                },
+                copyHandler
+            )
+        } catch (_: IllegalArgumentException) {
+            // Surface became invalid between isValid check and PixelCopy.request()
+            surfaceCopyInFlight = false
+            scheduleNextSurfaceCopy(SURFACE_ERROR_BACKOFF_MS)
+        }
+    }
+
+    /**
+     * Zero-allocation 64-bit FNV-1a hash sampled on an 8x8 grid of [bitmap] to detect static/paused
+     * SurfaceView frames without copying the full pixel buffer.
+     */
+    private fun computeSurfaceFrameHash(bitmap: Bitmap): Long {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return 0L
+        val stepX = (w / 8).coerceAtLeast(1)
+        val stepY = (h / 8).coerceAtLeast(1)
+        var hash = -3750763034362895579L
+        var y = stepY / 2
+        while (y < h) {
+            var x = stepX / 2
+            while (x < w) {
+                hash = (hash xor bitmap.getPixel(x, y).toLong()) * 1099511628211L
+                x += stepX
+            }
+            y += stepY
+        }
+        return hash
     }
 
     private fun captureAttachedFrame() {
@@ -520,32 +815,35 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private fun unregisterAttachedListeners() {
+        val videoView = attachedVideoViewRef?.get()
         val textureView = attachedTextureViewRef?.get()
+        val surfaceView = attachedSurfaceViewRef?.get()
+
         attachedLayoutListener?.let { listener ->
-            textureView?.removeOnLayoutChangeListener(listener)
+            videoView?.removeOnLayoutChangeListener(listener)
             removeOnLayoutChangeListener(listener)
         }
-        attachedPreDrawListener?.let { preDraw ->
-            val savedVto = observedViewTreeObserver
-            if (savedVto != null && savedVto.isAlive) {
-                savedVto.removeOnPreDrawListener(preDraw)
-            } else if (viewTreeObserver.isAlive) {
-                viewTreeObserver.removeOnPreDrawListener(preDraw)
-            }
-        }
+        unregisterPreDrawListener()
+
         if (listenersRegistered && textureView?.onFrameUpdatedListener === attachedFrameListener) {
             textureView?.onFrameUpdatedListener = null
         }
+
+        stopSurfaceCopyLoop(resetInFlight = true)
+        surfaceHolderCallback?.let { cb ->
+            surfaceView?.holder?.removeCallback(cb)
+        }
+        surfaceHolderCallback = null
+        releasePixelCopyThread()
+
         attachedLayoutListener = null
-        attachedPreDrawListener = null
-        observedViewTreeObserver = null
         attachedFrameListener = null
         listenersRegistered = false
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (attachedTextureViewRef?.get() != null) {
+        if (attachedVideoViewRef?.get() != null) {
             registerAttachedListeners(overwriteExisting = pendingOverwriteExisting)
             syncAttachedVideoCoordinates()
             // One-shot post handles re-attach where local bounds did not change inside a moved parent
@@ -556,11 +854,33 @@ class AmbientBackdropView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         unregisterAttachedListeners()
         attachedFrameBuffer = null
+        surfaceCopyBuffers[0] = null
+        surfaceCopyBuffers[1] = null
         super.onDetachedFromWindow()
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncPreDrawListener()
+        if (visibility == VISIBLE && isShown) {
+            startSurfaceCopyLoop(immediate = true)
+        } else {
+            stopSurfaceCopyLoop()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        syncPreDrawListener()
+        if (visibility == VISIBLE && isShown) {
+            startSurfaceCopyLoop(immediate = true)
+        } else {
+            stopSurfaceCopyLoop()
+        }
+    }
+
     private fun syncAttachedVideoCoordinates() {
-        val videoView = attachedTextureViewRef?.get() ?: return
+        val videoView = attachedVideoViewRef?.get() ?: return
         if (!isAttachedToWindow || !videoView.isAttachedToWindow) return
         if (videoView.width <= 0 || videoView.height <= 0 || width <= 0 || height <= 0) return
 
@@ -676,13 +996,10 @@ class AmbientBackdropView @JvmOverloads constructor(
             fallbackPaint.alpha = 255
             return
         }
-        val lum = (0.2126f * lastAvgR + 0.7152f * lastAvgG + 0.0722f * lastAvgB) / 255f
-        if (lum < 0.05f) {
-            val factor = (lum / 0.05f).coerceIn(0f, 1f)
-            fallbackPaint.alpha = (255 * factor).toInt()
-        } else {
-            fallbackPaint.alpha = 255
-        }
+        val v = maxOf(lastAvgR, maxOf(lastAvgG, lastAvgB)) / 255f
+        val t = ((v - 0.055f) / (0.11f - 0.055f)).coerceIn(0f, 1f)
+        val factor = t * t * (3f - 2f * t)
+        fallbackPaint.alpha = (255f * factor + 0.5f).toInt().coerceIn(0, 255)
     }
 
     private fun processFallbackFrame(crop: CropBounds) {
@@ -1018,6 +1335,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         reportedColor = Color.TRANSPARENT
         hasValidFrame = false
         lastCapturedFrameTimeNs = 0L
+        resetSurfaceIdleState()
+        startSurfaceCopyLoop(immediate = true)
         postInvalidateOnAnimation()
     }
 
@@ -1186,5 +1505,9 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private companion object {
         const val MAX_BLUR_RADIUS = 500f
+        const val DEFAULT_SURFACE_COPY_FPS = 30
+        const val SURFACE_ERROR_BACKOFF_MS = 300L
+        const val SURFACE_IDLE_DELAY_MS = 1000L
+        const val SURFACE_IDLE_INTERVAL_MS = 150L
     }
 }

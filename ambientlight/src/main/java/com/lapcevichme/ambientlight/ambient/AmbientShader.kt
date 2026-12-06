@@ -197,12 +197,14 @@ internal class AmbientShader : AmbientShaderDelegate {
                 color.rgb = half3(hsv2rgb(hsv));
             }
 
-            // OLED pure blacks suppression: gently fade out weak glow on dark pixels
+            // OLED pure blacks suppression: use max channel (V) so saturated deep blue/red
+            // stay bright while near-black grays (including SurfaceView PixelCopy shadow lift)
+            // drop to pure zero. Taking min(vRaw, vColor) also keeps blacks off when uContrast < 1.0.
             if (uOledMode > 0.5) {
-                float lum = dot(color.rgb, half3(0.2126, 0.7152, 0.0722));
-                if (lum < 0.04) {
-                    falloff *= smoothstep(0.0, 0.04, lum);
-                }
+                float vRaw = max(projected.r, max(projected.g, projected.b));
+                float vColor = max(color.r, max(color.g, color.b));
+                float v = min(vRaw, vColor);
+                falloff *= smoothstep(0.055, 0.11, v);
             }
 
             float intensity = max(falloff * uBrightness, 0.0);

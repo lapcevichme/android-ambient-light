@@ -392,14 +392,29 @@ class AmbientBackdropViewRenderTest {
         }
         val cx = ((rect.left + rect.right) / 2f).roundToInt()
 
-        // Near-black frame (lum ~ 0.016 < 0.04) should be attenuated down toward pure black
+        // Near-black frame (V <= 0.055) should drop to pure black
         feedSolidFrame(Color.rgb(4, 4, 4))
         val darkShot = captureBackdrop()
         val darkRay = darkShot.getPixel(cx, (rect.bottom + 10f).roundToInt())
         darkShot.recycle()
         assertTrue("OLED mode should attenuate near-black frame: ${formatRgb(darkRay)}", Color.red(darkRay) <= 2)
 
-        // Normal bright frame (lum > 0.04) should remain untouched
+        // Lifted near-black frame (e.g. SurfaceView PixelCopy ~12/255, V ~ 0.047 < 0.055) -> pure 0
+        feedSolidFrame(Color.rgb(12, 12, 12))
+        val liftedDarkShot = captureBackdrop()
+        val liftedDarkRay = liftedDarkShot.getPixel(cx, (rect.bottom + 10f).roundToInt())
+        liftedDarkShot.recycle()
+        assertColorClose("OLED mode lifted near-black frame", Color.BLACK, liftedDarkRay, tolerance = 1)
+
+        // Deep saturated blue (low Rec.709 lum ~ 0.051, but high V ~ 0.71) should remain untouched
+        val deepBlue = Color.rgb(0, 0, 180)
+        feedSolidFrame(deepBlue)
+        val blueShot = captureBackdrop()
+        val blueRay = blueShot.getPixel(cx, (rect.bottom + 10f).roundToInt())
+        blueShot.recycle()
+        assertColorClose("OLED mode deep blue frame", deepBlue, blueRay, tolerance = 3)
+
+        // Normal bright frame should remain untouched
         val normalColor = Color.rgb(100, 140, 180)
         feedSolidFrame(normalColor)
         val brightShot = captureBackdrop()

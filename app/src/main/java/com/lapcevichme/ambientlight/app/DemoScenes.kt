@@ -1,5 +1,6 @@
 package com.lapcevichme.ambientlight.app
 
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -63,6 +64,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -246,6 +248,8 @@ fun VideoSourceBottomSheet(
     playbackStatus: String,
     isCardMode: Boolean,
     onCardModeChange: (Boolean) -> Unit,
+    useSurfaceView: Boolean,
+    onUseSurfaceViewChange: (Boolean) -> Unit,
     isCustomVideo: Boolean,
     onPickGalleryVideo: () -> Unit,
     onResetToSample: () -> Unit,
@@ -297,6 +301,43 @@ fun VideoSourceBottomSheet(
                 Switch(
                     checked = isCardMode,
                     onCheckedChange = onCardModeChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF1E1E1E),
+                        checkedTrackColor = Color.White,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = Color(0xFFAAAAAA),
+                        uncheckedTrackColor = Color(0x28FFFFFF),
+                        uncheckedBorderColor = Color(0x33FFFFFF)
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = stringResource(R.string.demo_surface_mode_title),
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (useSurfaceView) stringResource(R.string.demo_surface_mode_surface_desc)
+                        else stringResource(R.string.demo_surface_mode_texture_desc),
+                        color = Color(0xFFAAAAAA),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+                Switch(
+                    checked = useSurfaceView,
+                    onCheckedChange = onUseSurfaceViewChange,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color(0xFF1E1E1E),
                         checkedTrackColor = Color.White,
@@ -368,7 +409,7 @@ fun VideoSourceBottomSheet(
 fun PureBlackSceneView(
     backdropView: AmbientBackdropView,
     onSyncBackdrop: (AmbientBackdropView) -> Unit,
-    textureView: InterceptingTextureView,
+    videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
     isCardMode: Boolean,
@@ -453,10 +494,12 @@ fun PureBlackSceneView(
                         contentAlignment = Alignment.Center
                     ) {
                         Box(modifier = playerModifier) {
-                            AndroidView(
-                                factory = { textureView.detachFromParent() },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            key(videoView) {
+                                AndroidView(
+                                    factory = { videoView.detachFromParent() },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                             VideoPlayerControls(
                                 exoPlayer = exoPlayer,
                                 onEnterFullscreen = onEnterFullscreen,
@@ -567,7 +610,7 @@ fun PureBlackSceneView(
 fun DraggablePipSceneView(
     backdropView: AmbientBackdropView,
     onSyncBackdrop: (AmbientBackdropView) -> Unit,
-    textureView: InterceptingTextureView,
+    videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
     playbackError: String?,
@@ -646,10 +689,12 @@ fun DraggablePipSceneView(
                         }
                     }
             ) {
-                AndroidView(
-                    factory = { textureView.detachFromParent() },
-                    modifier = Modifier.fillMaxSize()
-                )
+                key(videoView) {
+                    AndroidView(
+                        factory = { videoView.detachFromParent() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 VideoPlayerControls(
                     exoPlayer = exoPlayer,
                     onEnterFullscreen = onEnterFullscreen,

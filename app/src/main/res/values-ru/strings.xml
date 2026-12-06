@@ -8,6 +8,9 @@
     <string name="demo_player_mode_title">Круговое 360° свечение</string>
     <string name="demo_player_mode_card_desc">Карточка с отступами и скруглениями</string>
     <string name="demo_player_mode_edge_desc">Как в YouTube (на всю ширину экрана)</string>
+    <string name="demo_surface_mode_title">Использовать SurfaceView (PixelCopy)</string>
+    <string name="demo_surface_mode_surface_desc">Hardware overlay (меньше расход батареи, лёгкий лаг при скролле, без DRM)</string>
+    <string name="demo_surface_mode_texture_desc">InterceptingTextureView (точная синхронизация при скролле и анимациях)</string>
     <string name="demo_pick_gallery">Выбрать видео из галереи</string>
     <string name="demo_pick_gallery_another">Выбрать другое видео из галереи</string>
     <string name="demo_return_sample">Вернуться к тестовому видео</string>

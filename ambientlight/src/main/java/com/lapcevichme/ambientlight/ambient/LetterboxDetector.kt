@@ -102,6 +102,9 @@ internal class LetterboxDetector(
     private var currentBounds = CropBounds()
     private var targetBounds = CropBounds()
 
+    /** True once smooth reframing has fully converged to [targetBounds]. */
+    val isSettled: Boolean get() = currentBounds == targetBounds
+
     private val horizontalState = AxisState()
     private val verticalState = AxisState()
 
@@ -115,6 +118,9 @@ internal class LetterboxDetector(
     private val avgColorOut = IntArray(3)
     private val lineColorOut = IntArray(3)
     private val linesPrimaryBuf = IntArray(4)
+    private val topEdgesBuf = ArrayList<EdgePoint>(SCANLINES_AMOUNT * 2)
+    private val bottomEdgesBuf = ArrayList<EdgePoint>(SCANLINES_AMOUNT * 2)
+    private val allEdgesBuf = ArrayList<EdgePoint>(SCANLINES_AMOUNT * 4)
 
     // Rotating scanline offset across frames (prevents getting stuck on a static logo)
     private var xOffsetIndex = 0
@@ -322,8 +328,8 @@ internal class LetterboxDetector(
         }
 
         // 3. Scan from both ends along each scanline
-        val topEdges = ArrayList<EdgePoint>(lineCount * 2)
-        val bottomEdges = ArrayList<EdgePoint>(lineCount * 2)
+        val topEdges = topEdgesBuf.apply { clear() }
+        val bottomEdges = bottomEdgesBuf.apply { clear() }
         detectEdges(
             pixels = pixels,
             width = width,
@@ -337,7 +343,8 @@ internal class LetterboxDetector(
             bottomEdges = bottomEdges
         )
 
-        val allEdges = ArrayList<EdgePoint>(topEdges.size + bottomEdges.size).apply {
+        val allEdges = allEdgesBuf.apply {
+            clear()
             addAll(topEdges)
             addAll(bottomEdges)
         }

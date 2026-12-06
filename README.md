@@ -190,6 +190,7 @@ fun CustomAmbientControls(state: AmbientLightState) {
 | `state.directionBottom` | `Boolean` | `true` | Independent toggle for bottom glow | 
 | `state.directionLeft` | `Boolean` | `true` | Independent toggle for left glow | 
 | `state.directionRight` | `Boolean` | `true` | Independent toggle for right glow | 
+| `state.maxFps` | `Int` | `30` | Maximum ambient capture rate in FPS (`<= 0` = unlimited for `TextureView`, fallback `30` for `SurfaceView`) | 
 | `state.resetToDefaults()` | Method | - | Resets all parameters to default values | 
 
 ## Settings Bottom Sheet
@@ -236,9 +237,35 @@ AmbientSettingsBottomSheet(
 
 ## Architecture & Limitations
 
-* **`TextureView` Requirement**: Because `SurfaceView` renders directly to a hardware compositor layer, reading back frame pixels on every update (via `PixelCopy`) introduces IPC overhead and frame drops. This library uses `InterceptingTextureView` to downsample frames directly into a tiny `128x72` `Bitmap` on the UI thread with minimal latency.
+### `TextureView` vs `SurfaceView`
 
-* **DRM / Protected Content**: Secure video playback (Widevine L1) requires a protected hardware surface (`SurfaceView` with `FLAG_SECURE`), which blocks CPU/GPU pixel readback at the OS level. Attempting to capture frames from DRM-protected streams will yield blank black frames, causing the ambient glow to remain off.
+AmbientLight supports both rendering surfaces:
+
+| Aspect | `InterceptingTextureView` (`attachTextureView`) | `SurfaceView` (`attachSurfaceView` via `PixelCopy`) |
+| --- | --- | --- |
+| **Visual sync on scroll/animations** | Frame-accurate (same View layer) | Slight (~1 frame) lag/desync during fast scrolling or animations |
+| **Battery / Power** | Higher (composited through GPU) | **Lower** (video renders through hardware overlay) |
+| **UI thread cost** | ~3–4 ms synchronous `getBitmap()` readback | Minimal (`PixelCopy` runs asynchronously on a background `HandlerThread`) |
+| **Media3 `PlayerView` default** | Requires `app:surface_type="texture_view"` / `InterceptingTextureView` | Works directly with a standard `SurfaceView` |
+| **DRM / Widevine L1** | Not supported | **Still not supported** (OS blocks reading `FLAG_SECURE` surfaces) |
+
+**Compose (`SurfaceView`):**
+```kotlin
+val surfaceView = remember { SurfaceView(context) }
+rememberAmbientSurfaceConnector(backdropView, surfaceView)
+// exoPlayer.setVideoSurfaceView(surfaceView)
+```
+
+**XML / Views (`SurfaceView`):**
+```kotlin
+ambientBackdrop.attachSurfaceView(videoSurfaceView)
+// In onDestroyView() / onDestroy():
+ambientBackdrop.detachSurfaceView()
+```
+
+* **Zero-Allocation Capture**: Both modes reuse preallocated `128x72` buffers and respect `maxFps` (default `30`; for `SurfaceView`, `maxFps <= 0` falls back to `30` fps).
+
+* **DRM / Protected Content**: Secure video playback (Widevine L1) requires a protected hardware surface (`FLAG_SECURE`), which blocks CPU/GPU pixel readback at the OS level for **both** `TextureView` and `SurfaceView` (`PixelCopy`). Protected streams silently back off and leave the ambient glow off.
 
 ## Credits & Acknowledgements
 

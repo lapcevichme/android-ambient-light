@@ -1,6 +1,7 @@
 package com.lapcevichme.ambientlight.compose
 
 import android.annotation.SuppressLint
+import android.view.SurfaceView
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -243,6 +244,31 @@ fun rememberAmbientVideoConnector(
         backdropView.attachTextureView(textureView, downsampleWidth, downsampleHeight)
         onDispose {
             backdropView.detachTextureView()
+        }
+    }
+}
+
+/**
+ * Helper to link a [SurfaceView] with an [AmbientBackdropView] using asynchronous `PixelCopy`
+ * capture on a background thread.
+ *
+ * Lower battery consumption (hardware overlay) and no synchronous GPU readback on the UI thread,
+ * at the cost of a ~1-frame lag during scrolling/animations. DRM-protected content (`FLAG_SECURE`)
+ * still cannot be captured. Capture rate follows [AmbientLightState.maxFps] (falling back to 30 fps
+ * when `<= 0`).
+ */
+@SuppressLint("ComposableNaming")
+@Composable
+fun rememberAmbientSurfaceConnector(
+    backdropView: AmbientBackdropView,
+    surfaceView: SurfaceView,
+    downsampleWidth: Int = 128,
+    downsampleHeight: Int = 72
+) {
+    DisposableEffect(backdropView, surfaceView, downsampleWidth, downsampleHeight) {
+        backdropView.attachSurfaceView(surfaceView, downsampleWidth, downsampleHeight)
+        onDispose {
+            backdropView.detachSurfaceView()
         }
     }
 }

@@ -8,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -82,6 +83,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -120,6 +122,7 @@ import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
 import com.lapcevichme.ambientlight.ambient.AmbientSettingsBottomSheet
 import com.lapcevichme.ambientlight.app.ui.theme.AmbientLightTheme
 import com.lapcevichme.ambientlight.compose.rememberAmbientLightState
+import com.lapcevichme.ambientlight.compose.rememberAmbientSurfaceConnector
 import com.lapcevichme.ambientlight.compose.rememberAmbientVideoConnector
 import com.lapcevichme.ambientlight.player.InterceptingTextureView
 import androidx.lifecycle.Lifecycle
@@ -242,6 +245,7 @@ fun AmbientSandboxScreen() {
     var showPlayerControls by remember { mutableStateOf(false) }
     // Hoisted here: portrait scenes leave composition in fullscreen, which drops their saveable state
     var isCardMode by rememberSaveable { mutableStateOf(false) }
+    var useSurfaceView by rememberSaveable { mutableStateOf(false) }
     var currentScene by rememberSaveable { mutableStateOf(DemoScene.YOUTUBE) }
     // Playback position and play/pause state survive activity recreation (theme/locale/multi-window changes, process death)
     var savedPositionMs by rememberSaveable { mutableLongStateOf(0L) }
@@ -299,6 +303,8 @@ fun AmbientSandboxScreen() {
     // Shared Views attached to the player stage
     val backdropView = remember { AmbientBackdropView(context) }
     val textureView = remember { InterceptingTextureView(context) }
+    val surfaceView = remember { SurfaceView(context) }
+    val activeVideoView: View = if (useSurfaceView) surfaceView else textureView
 
     // Handle Orientation and System Bars for Fullscreen
     DisposableEffect(isFullscreen) {
@@ -380,10 +386,24 @@ fun AmbientSandboxScreen() {
         exoPlayer.prepare()
     }
 
-    rememberAmbientVideoConnector(backdropView, textureView)
+    if (useSurfaceView) {
+        rememberAmbientSurfaceConnector(backdropView, surfaceView)
+    } else {
+        rememberAmbientVideoConnector(backdropView, textureView)
+    }
 
-    DisposableEffect(Unit) {
-        exoPlayer.setVideoTextureView(textureView)
+    DisposableEffect(exoPlayer, useSurfaceView) {
+        if (useSurfaceView) {
+            exoPlayer.clearVideoTextureView(textureView)
+            exoPlayer.setVideoSurfaceView(surfaceView)
+        } else {
+            exoPlayer.clearVideoSurfaceView(surfaceView)
+            exoPlayer.setVideoTextureView(textureView)
+        }
+        onDispose { }
+    }
+
+    DisposableEffect(exoPlayer) {
         onDispose {
             exoPlayer.release()
         }
@@ -417,7 +437,7 @@ fun AmbientSandboxScreen() {
         FullscreenLandscapePlayer(
             backdropView = backdropView,
             onSyncBackdrop = syncBackdropState,
-            textureView = textureView,
+            videoView = activeVideoView,
             exoPlayer = exoPlayer,
             videoAspect = videoAspect,
             videoTitle = activeVideoTitle,
@@ -478,7 +498,7 @@ fun AmbientSandboxScreen() {
                     DemoScene.YOUTUBE -> PortraitSandboxView(
                         backdropView = backdropView,
                         onSyncBackdrop = syncBackdropState,
-                        textureView = textureView,
+                        videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
                         activeVideoTitle = activeVideoTitle,
@@ -502,7 +522,7 @@ fun AmbientSandboxScreen() {
                     DemoScene.BLACK -> PureBlackSceneView(
                         backdropView = backdropView,
                         onSyncBackdrop = syncBackdropState,
-                        textureView = textureView,
+                        videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
                         isCardMode = isCardMode,
@@ -518,7 +538,7 @@ fun AmbientSandboxScreen() {
                     DemoScene.PIP -> DraggablePipSceneView(
                         backdropView = backdropView,
                         onSyncBackdrop = syncBackdropState,
-                        textureView = textureView,
+                        videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
                         playbackError = playbackError,
@@ -548,6 +568,8 @@ fun AmbientSandboxScreen() {
             playbackStatus = playbackStatus,
             isCardMode = isCardMode,
             onCardModeChange = { isCardMode = it },
+            useSurfaceView = useSurfaceView,
+            onUseSurfaceViewChange = { useSurfaceView = it },
             isCustomVideo = customVideoUri != null,
             onPickGalleryVideo = {
                 videoPickerLauncher.launch(
@@ -841,7 +863,7 @@ fun VideoPlayerControls(
 fun FullscreenLandscapePlayer(
     backdropView: AmbientBackdropView,
     onSyncBackdrop: (AmbientBackdropView) -> Unit,
-    textureView: InterceptingTextureView,
+    videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
     videoTitle: String,
@@ -877,12 +899,14 @@ fun FullscreenLandscapePlayer(
                 .align(Alignment.Center)
                 .background(Color.Black)
         ) {
-            AndroidView(
-                factory = {
-                    textureView.detachFromParent()
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+            key(videoView) {
+                AndroidView(
+                    factory = {
+                        videoView.detachFromParent()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         // LAYER 2: Native full-screen player chrome pinned to screen edges
@@ -905,7 +929,7 @@ fun FullscreenLandscapePlayer(
 fun PortraitSandboxView(
     backdropView: AmbientBackdropView,
     onSyncBackdrop: (AmbientBackdropView) -> Unit,
-    textureView: InterceptingTextureView,
+    videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
     activeVideoTitle: String,
@@ -1006,12 +1030,14 @@ fun PortraitSandboxView(
                         Box(
                             modifier = playerModifier
                         ) {
-                            AndroidView(
-                                factory = {
-                                    textureView.detachFromParent()
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            key(videoView) {
+                                AndroidView(
+                                    factory = {
+                                        videoView.detachFromParent()
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
 
                             // Overlaid controls with Scrubber, Play/Pause, Fullscreen toggle, and Settings gear
                             VideoPlayerControls(
