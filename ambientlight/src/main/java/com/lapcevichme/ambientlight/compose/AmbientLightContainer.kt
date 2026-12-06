@@ -42,7 +42,8 @@ class AmbientLightState(
     initialDirectionTop: Boolean = true,
     initialDirectionBottom: Boolean = true,
     initialDirectionLeft: Boolean = true,
-    initialDirectionRight: Boolean = true
+    initialDirectionRight: Boolean = true,
+    initialMaxFps: Int = 30
 ) {
     var isEnabled by mutableStateOf(initialEnabled)
     var blur by mutableFloatStateOf(initialBlur)
@@ -60,6 +61,7 @@ class AmbientLightState(
     var directionBottom by mutableStateOf(initialDirectionBottom)
     var directionLeft by mutableStateOf(initialDirectionLeft)
     var directionRight by mutableStateOf(initialDirectionRight)
+    var maxFps by mutableIntStateOf(initialMaxFps)
 
     /**
      * Resets all parameters to their optimal default settings.
@@ -81,6 +83,7 @@ class AmbientLightState(
         directionBottom = true
         directionLeft = true
         directionRight = true
+        maxFps = 30
     }
 
     /**
@@ -103,6 +106,7 @@ class AmbientLightState(
         backdropView.directionBottom = directionBottom
         backdropView.directionLeft = directionLeft
         backdropView.directionRight = directionRight
+        backdropView.maxFps = maxFps
     }
 }
 
@@ -126,7 +130,8 @@ fun rememberAmbientLightState(
     initialDirectionTop: Boolean = true,
     initialDirectionBottom: Boolean = true,
     initialDirectionLeft: Boolean = true,
-    initialDirectionRight: Boolean = true
+    initialDirectionRight: Boolean = true,
+    initialMaxFps: Int = 30
 ): AmbientLightState {
     return rememberSaveable(
         saver = Saver(
@@ -147,7 +152,8 @@ fun rememberAmbientLightState(
                     state.directionTop,
                     state.directionBottom,
                     state.directionLeft,
-                    state.directionRight
+                    state.directionRight,
+                    state.maxFps
                 )
             },
             restore = { list ->
@@ -167,7 +173,8 @@ fun rememberAmbientLightState(
                     initialDirectionTop = list[12] as Boolean,
                     initialDirectionBottom = list[13] as Boolean,
                     initialDirectionLeft = list[14] as Boolean,
-                    initialDirectionRight = list[15] as Boolean
+                    initialDirectionRight = list[15] as Boolean,
+                    initialMaxFps = (list.getOrNull(16) as? Number)?.toInt() ?: 30
                 )
             }
         )
@@ -176,7 +183,8 @@ fun rememberAmbientLightState(
             initialEnabled, initialBlur, initialBrightness, initialVibrance,
             initialSpreadLimit, initialEdgeSize, initialFlickerReduction, initialContrast,
             initialIsOledMode, initialDetectLetterbox, initialFadeStart, initialFadeCurve,
-            initialDirectionTop, initialDirectionBottom, initialDirectionLeft, initialDirectionRight
+            initialDirectionTop, initialDirectionBottom, initialDirectionLeft, initialDirectionRight,
+            initialMaxFps
         )
     }
 }

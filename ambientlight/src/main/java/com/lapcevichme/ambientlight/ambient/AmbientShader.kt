@@ -138,35 +138,52 @@ internal class AmbientShader : AmbientShaderDelegate {
             float2 playerMinPx = uVideoRect.xy * uResolution;
             float2 playerSizePx = max((uVideoRect.zw - uVideoRect.xy) * uResolution, float2(1.0));
             float2 playerHalfPx = playerSizePx * 0.5;
+            float2 playerCenterPx = playerMinPx + playerHalfPx;
+            float2 relPx = fragCoord - playerCenterPx;
+
+            // Early exit 1: directional masking (Wessel Kroos directions filter), relative to the player
+            if ((relPx.y < -playerHalfPx.y && uDirections.x < 0.5) ||
+                (relPx.x > playerHalfPx.x && uDirections.y < 0.5) ||
+                (relPx.y > playerHalfPx.y && uDirections.z < 0.5) ||
+                (relPx.x < -playerHalfPx.x && uDirections.w < 0.5)) {
+                return half4(0.0);
+            }
 
             // Step size and reach stay relative to the full player (Kroos' ratio)
             float stepPx = max(uEdgeSize * max(playerHalfPx.x, playerHalfPx.y), 1.0);
             float maxDistPx = max(uSpreadLimit * 2.2 * playerHalfPx.x, 1.0);
 
-            // Detected bars only matter for glow that has to cross them: letterbox (top/bottom) crop
-            // shrinks the projector for the glow above/below the player, pillarbox (left/right) crop for
-            // the glow at its sides. Otherwise a narrow pillarboxed column would light the whole width
-            // above the player through its side edges, unlike youtube-ambilight, which keeps the full player.
-            half4 vertical = project(fragCoord, playerMinPx, playerSizePx,
-                float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
-            half4 horizontal = project(fragCoord, playerMinPx, playerSizePx,
-                float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
+            // Early exit 2: fragment lies beyond maxDistPx from the uncropped player bounds
+            float2 edgePx = abs(relPx) - playerHalfPx;
+            float2 outerDist = max(edgePx, float2(0.0));
+            if (dot(outerDist, outerDist) >= maxDistPx * maxDistPx) {
+                return half4(0.0);
+            }
 
-            // Blend across the player's diagonals (Kroos' direction triangles) to avoid a seam in the corners
-            float2 edgePx = abs(fragCoord - (playerMinPx + playerHalfPx)) - playerHalfPx;
-            // (narrow band: a wide one leaks side light into the outer corners)
+            // Blend across the player's diagonals (Kroos' direction triangles) to avoid a seam in the corners.
+            // Outside the narrow diagonal band, only one axis projection is needed (cuts texture evals in half).
             float blendPx = max(stepPx * 0.25, 1.0);
             float verticalWeight = smoothstep(-blendPx, blendPx, edgePx.y - edgePx.x);
-            half4 projected = mix(horizontal, vertical, verticalWeight);
-            half4 color = half4(projected.rgb, 1.0);
-            float falloff = projected.a;
 
-            // Directional masking (Wessel Kroos directions filter), relative to the player
-            float2 p = (fragCoord - (playerMinPx + playerHalfPx)) / playerHalfPx;
-            if ((p.y < -1.0 && uDirections.x < 0.5) || (p.x > 1.0 && uDirections.y < 0.5) ||
-                (p.y > 1.0 && uDirections.z < 0.5) || (p.x < -1.0 && uDirections.w < 0.5)) {
-                falloff = 0.0;
+            half4 projected;
+            if (verticalWeight <= 0.0) {
+                projected = project(fragCoord, playerMinPx, playerSizePx,
+                    float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
+            } else if (verticalWeight >= 1.0) {
+                projected = project(fragCoord, playerMinPx, playerSizePx,
+                    float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
+            } else {
+                half4 vertical = project(fragCoord, playerMinPx, playerSizePx,
+                    float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
+                half4 horizontal = project(fragCoord, playerMinPx, playerSizePx,
+                    float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
+                projected = mix(horizontal, vertical, verticalWeight);
             }
+
+            float falloff = projected.a;
+            if (falloff <= 0.0) return half4(0.0);
+
+            half4 color = half4(projected.rgb, 1.0);
 
             // Contrast adjustment (around midpoint 0.5)
             if (uContrast != 1.0) {
@@ -202,6 +219,7 @@ internal class AmbientShader : AmbientShaderDelegate {
 
     private var lastTexWidth = -1
     private var lastTexHeight = -1
+    private var lastCrop: CropBounds? = null
 
     init {
         val dummy = createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
@@ -242,6 +260,8 @@ internal class AmbientShader : AmbientShaderDelegate {
     }
 
     override fun updateCrop(bounds: CropBounds) {
+        if (bounds == lastCrop) return
+        lastCrop = bounds
         val cropOffsetX = bounds.left
         val cropOffsetY = bounds.top
         val cropScaleX = 1f - (bounds.left + bounds.right)

@@ -44,6 +44,8 @@ class AmbientBackdropView @JvmOverloads constructor(
     private val temporalSmoother = TemporalSmoother()
     private var ambientShader: AmbientShaderDelegate? = null
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    // Shared bounding rect of the projected glow (used by both AGSL drawRect and legacy fallback)
+    private val glowBoundsRect = RectF()
 
     // Fallback drawing structures for legacy Android (API 24-32), allocated lazily only when needed
     private val fallbackBufferWidth = 32
@@ -59,7 +61,6 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var rawFramePixels = IntArray(0)
     private var fallbackLastCrop = CropBounds()
 
-    private val fallbackDstRect = RectF()
     private val fallbackPlayer = RectF()
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fallbackColorMatrix = ColorMatrix()
@@ -87,7 +88,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateSpreadLimit(value)
-            updateFallbackGeometry()
+            updateGlowBounds()
             postInvalidateOnAnimation()
         }
 
@@ -160,7 +161,7 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private fun syncDirections() {
         ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
-        updateFallbackGeometry()
+        updateGlowBounds()
         postInvalidateOnAnimation()
     }
 
@@ -235,6 +236,12 @@ class AmbientBackdropView @JvmOverloads constructor(
             temporalSmoother.flickerReductionPercent = value.coerceIn(0, 100)
         }
 
+    /**
+     * Maximum capture/update rate in frames per second for attached video views.
+     * Set to `0` (or negative) to disable throttling and process every incoming video frame.
+     */
+    var maxFps: Int = 30
+
     var onDominantColorListener: ((Int) -> Unit)? = null
 
     // Normalized coordinates of the active video stream within this backdrop [0..1]
@@ -278,6 +285,7 @@ class AmbientBackdropView @JvmOverloads constructor(
                     directionBottom = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionBottom, directionBottom)
                     directionLeft = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionLeft, directionLeft)
                     directionRight = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionRight, directionRight)
+                    maxFps = getInt(R.styleable.AmbientBackdropView_ambientMaxFps, maxFps)
                 }
             } finally {
                 suppressUpdates = false
@@ -320,7 +328,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     internal fun disableShaderForTesting() {
         ambientShader = null
         shaderPaint.shader = null
-        updateFallbackGeometry()
+        updateGlowBounds()
         updateFallbackColorMatrix()
         updateFallbackAlpha()
         refreshFallbackBuffer()
@@ -385,7 +393,7 @@ class AmbientBackdropView @JvmOverloads constructor(
 
         ambientShader?.updateVideoRect(videoNormLeft, videoNormTop, videoNormRight, videoNormBottom)
         updateBlurEffect()
-        updateFallbackGeometry()
+        updateGlowBounds()
         postInvalidateOnAnimation()
     }
 
@@ -399,6 +407,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var attachedDownsampleHeight: Int = 72
     private var listenersRegistered = false
     private var pendingOverwriteExisting = false
+    private var lastCapturedFrameTimeNs = 0L
     private val videoLocation = IntArray(2)
     private val backdropLocation = IntArray(2)
 
@@ -440,6 +449,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         attachedTextureViewRef = null
         attachedFrameBuffer = null
         pendingOverwriteExisting = false
+        lastCapturedFrameTimeNs = 0L
     }
 
     private fun registerAttachedListeners(overwriteExisting: Boolean) {
@@ -491,14 +501,22 @@ class AmbientBackdropView @JvmOverloads constructor(
     private fun captureAttachedFrame() {
         val view = attachedTextureViewRef?.get() ?: return
         val buffer = attachedFrameBuffer ?: return
-        captureFrameFrom(view, buffer)
+        captureFrameFrom(view, buffer, force = true)
     }
 
-    private fun captureFrameFrom(view: TextureView, buffer: Bitmap) {
-        if (isAmbientEnabled && isAttachedToWindow && isShown && view.isAvailable) {
-            view.getBitmap(buffer)
-            processFrame(buffer)
+    private fun captureFrameFrom(view: TextureView, buffer: Bitmap, force: Boolean = false) {
+        if (!isAmbientEnabled || !isAttachedToWindow || !isShown || !view.isAvailable) return
+        val nowNs = System.nanoTime()
+        val fpsLimit = maxFps
+        if (!force && fpsLimit > 0 && lastCapturedFrameTimeNs != 0L) {
+            val intervalNs = 1_000_000_000L / fpsLimit
+            // Small jitter tolerance avoids halving 30/60fps streams when callbacks arrive 1-2ms early
+            val toleranceNs = minOf(intervalNs / 8L, 3_000_000L)
+            if (nowNs - lastCapturedFrameTimeNs < intervalNs - toleranceNs) return
         }
+        lastCapturedFrameTimeNs = nowNs
+        view.getBitmap(buffer)
+        processFrame(buffer)
     }
 
     private fun unregisterAttachedListeners() {
@@ -572,19 +590,19 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (hasVideoPosition) {
                 updateVideoPosition(lastPixelLeft, lastPixelTop, lastPixelRight, lastPixelBottom)
             } else {
-                updateFallbackGeometry()
+                updateGlowBounds()
             }
         }
     }
 
-    private fun updateFallbackGeometry() {
+    private fun updateGlowBounds() {
         if (suppressUpdates) return
         if (spreadLimit <= 0f) {
-            fallbackDstRect.setEmpty()
+            glowBoundsRect.setEmpty()
             return
         }
         if (!hasVideoPosition || width <= 0 || height <= 0) {
-            fallbackDstRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            glowBoundsRect.set(0f, 0f, width.toFloat(), height.toFloat())
             refreshFallbackBuffer()
             return
         }
@@ -598,7 +616,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         val right = if (directionRight) lastPixelRight + reach else lastPixelRight
         val bottom = if (directionBottom) lastPixelBottom + reach else lastPixelBottom
 
-        fallbackDstRect.set(left, top, right, bottom)
+        glowBoundsRect.set(left, top, right, bottom)
         refreshFallbackBuffer()
     }
 
@@ -673,7 +691,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     /**
-     * CPU port of the AGSL projection: every buffer cell covering [fallbackDstRect] samples the same
+     * CPU port of the AGSL projection: every buffer cell covering [glowBoundsRect] samples the same
      * Kroos-style projector copy (grown in [edgeSize] steps) and uses the same distance falloff.
      */
     private fun renderFallbackBuffer() {
@@ -684,7 +702,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         if (framePixels.size < fw * fh) return
         val crop = fallbackLastCrop
 
-        val dst = fallbackDstRect
+        val dst = glowBoundsRect
         if (dst.width() <= 0f || dst.height() <= 0f) return
         if (hasVideoPosition) {
             fallbackPlayer.set(lastPixelLeft, lastPixelTop, lastPixelRight, lastPixelBottom)
@@ -932,19 +950,26 @@ class AmbientBackdropView @JvmOverloads constructor(
         val y0 = (crop.top * height).toInt().coerceIn(0, height - 1)
         val y1 = ((1f - crop.bottom) * height).toInt().coerceIn(y0 + 1, height)
 
+        val step = if (x1 - x0 >= 4 && y1 - y0 >= 4) 2 else 1
         var sumR = 0L
         var sumG = 0L
         var sumB = 0L
-        for (y in y0 until y1) {
+        var sampledCount = 0
+        var y = y0
+        while (y < y1) {
             val row = y * width
-            for (x in x0 until x1) {
+            var x = x0
+            while (x < x1) {
                 val pixel = pixels[row + x]
-                sumR += Color.red(pixel)
-                sumG += Color.green(pixel)
-                sumB += Color.blue(pixel)
+                sumR += (pixel ushr 16) and 0xFF
+                sumG += (pixel ushr 8) and 0xFF
+                sumB += pixel and 0xFF
+                sampledCount++
+                x += step
             }
+            y += step
         }
-        val total = ((x1 - x0) * (y1 - y0)).toFloat()
+        val total = sampledCount.coerceAtLeast(1).toFloat()
 
         if (immediate || !hasComputedAverage) {
             lastAvgR = sumR / total
@@ -992,6 +1017,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         hasComputedAverage = false
         reportedColor = Color.TRANSPARENT
         hasValidFrame = false
+        lastCapturedFrameTimeNs = 0L
         postInvalidateOnAnimation()
     }
 
@@ -1014,6 +1040,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             state.directionBottom = directionBottom
             state.directionLeft = directionLeft
             state.directionRight = directionRight
+            state.maxFps = maxFps
         }
     }
 
@@ -1041,13 +1068,14 @@ class AmbientBackdropView @JvmOverloads constructor(
             directionBottom = state.directionBottom
             directionLeft = state.directionLeft
             directionRight = state.directionRight
+            maxFps = state.maxFps
         } finally {
             suppressUpdates = false
         }
         updateBlurEffect()
         updateFallbackColorMatrix()
         updateFallbackAlpha()
-        updateFallbackGeometry()
+        updateGlowBounds()
         postInvalidateOnAnimation()
     }
 
@@ -1057,7 +1085,18 @@ class AmbientBackdropView @JvmOverloads constructor(
 
         val shader = ambientShader
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shaderPaint)
+            if (spreadLimit <= 0f) return
+            if (hasVideoPosition) {
+                val left = (glowBoundsRect.left - 2f).coerceIn(0f, width.toFloat())
+                val top = (glowBoundsRect.top - 2f).coerceIn(0f, height.toFloat())
+                val right = (glowBoundsRect.right + 2f).coerceIn(0f, width.toFloat())
+                val bottom = (glowBoundsRect.bottom + 2f).coerceIn(0f, height.toFloat())
+                if (right > left && bottom > top) {
+                    canvas.drawRect(left, top, right, bottom, shaderPaint)
+                }
+            } else {
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shaderPaint)
+            }
         } else {
             if (fallbackBufferDirty) {
                 fallbackBufferDirty = false
@@ -1068,8 +1107,8 @@ class AmbientBackdropView @JvmOverloads constructor(
                 applyFallbackColorMatrix()
             }
             val buffer = fallbackDisplayBuffer
-            if (buffer != null && fallbackDstRect.width() > 0f && fallbackDstRect.height() > 0f) {
-                canvas.drawBitmap(buffer, null, fallbackDstRect, fallbackPaint)
+            if (buffer != null && glowBoundsRect.width() > 0f && glowBoundsRect.height() > 0f) {
+                canvas.drawBitmap(buffer, null, glowBoundsRect, fallbackPaint)
             }
         }
     }
@@ -1091,6 +1130,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         var directionBottom: Boolean = true
         var directionLeft: Boolean = true
         var directionRight: Boolean = true
+        var maxFps: Int = 30
 
         constructor(superState: Parcelable) : super(superState)
 
@@ -1111,6 +1151,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             directionBottom = parcel.readByte() != 0.toByte()
             directionLeft = parcel.readByte() != 0.toByte()
             directionRight = parcel.readByte() != 0.toByte()
+            maxFps = parcel.readInt()
         }
 
         override fun writeToParcel(out: Parcel, flags: Int) {
@@ -1131,6 +1172,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             out.writeByte(if (directionBottom) 1 else 0)
             out.writeByte(if (directionLeft) 1 else 0)
             out.writeByte(if (directionRight) 1 else 0)
+            out.writeInt(maxFps)
         }
 
         companion object {

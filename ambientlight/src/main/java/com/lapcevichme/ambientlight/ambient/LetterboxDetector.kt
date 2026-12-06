@@ -114,6 +114,7 @@ internal class LetterboxDetector(
     private var sampleDiffs = IntArray(MAX_COLOR_SAMPLES)
     private val avgColorOut = IntArray(3)
     private val lineColorOut = IntArray(3)
+    private val linesPrimaryBuf = IntArray(4)
 
     // Rotating scanline offset across frames (prevents getting stuck on a static logo)
     private var xOffsetIndex = 0
@@ -149,6 +150,15 @@ internal class LetterboxDetector(
             (nowMs - lastDetectionTimeMs) >= currentThrottleMs
 
     private fun smoothBounds(): CropBounds {
+        if (currentBounds == targetBounds) return currentBounds
+        val topDiff = abs(currentBounds.top - targetBounds.top)
+        val bottomDiff = abs(currentBounds.bottom - targetBounds.bottom)
+        val leftDiff = abs(currentBounds.left - targetBounds.left)
+        val rightDiff = abs(currentBounds.right - targetBounds.right)
+        if (topDiff < 1e-4f && bottomDiff < 1e-4f && leftDiff < 1e-4f && rightDiff < 1e-4f) {
+            currentBounds = targetBounds
+            return currentBounds
+        }
         currentBounds = CropBounds(
             top = lerp(currentBounds.top, targetBounds.top, smoothingSpeed),
             bottom = lerp(currentBounds.bottom, targetBounds.bottom, smoothingSpeed),
@@ -391,13 +401,16 @@ internal class LetterboxDetector(
         val near1 = (near0 + 1).coerceAtMost(primaryLen - 1)
         val far1 = (primaryLen - 1 - near1).coerceAtLeast(0)
         val far0 = (primaryLen - 1 - near0).coerceAtLeast(0)
-        val linesPrimary = intArrayOf(near0, near1, far1, far0)
+        linesPrimaryBuf[0] = near0
+        linesPrimaryBuf[1] = near1
+        linesPrimaryBuf[2] = far1
+        linesPrimaryBuf[3] = far0
 
         val step = ceil(crossLen / 28f).toInt().coerceAtLeast(1)
         val margin = (step * 2).coerceAtMost(crossLen / 4)
 
         var count = 0
-        for (pCoord in linesPrimary) {
+        for (pCoord in linesPrimaryBuf) {
             var cCoord = margin
             while (cCoord <= crossLen - 1 - margin && count < MAX_COLOR_SAMPLES) {
                 val px = if (isHorizontalBar) {

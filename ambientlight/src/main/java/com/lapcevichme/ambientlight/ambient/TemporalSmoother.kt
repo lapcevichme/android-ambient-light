@@ -29,8 +29,8 @@ internal class TemporalSmoother(
     private var hasPrevious = false
     private var lastFrameTimeMs = 0L
 
-    // 256-entry LUT for previousWeight(diff) to avoid per-pixel Math.pow() calls on the UI thread
-    private val prevWeightLut = FloatArray(256)
+    // 256-entry fixed-point LUT (0..256) for previousWeight(diff) to avoid per-pixel Math.pow() and float math
+    private val prevWeightLut = IntArray(256)
     private var lastLutFlickerPercent = -1
     private var lastLutFrameScale = -1f
 
@@ -134,13 +134,13 @@ internal class TemporalSmoother(
                     (pastR * 213 + pastG * 715 + pastB * 72)
             ) / 1000
             val previousWeight = lut[if (diffIdx > 255) 255 else diffIdx]
-            val currentWeight = 1f - previousWeight
+            val currentWeight = 256 - previousWeight
 
-            val outR = (currR * currentWeight + pastR * previousWeight + 0.5f).toInt().coerceIn(0, 255)
-            val outG = (currG * currentWeight + pastG * previousWeight + 0.5f).toInt().coerceIn(0, 255)
-            val outB = (currB * currentWeight + pastB * previousWeight + 0.5f).toInt().coerceIn(0, 255)
+            // Fixed-point rounding (+128 before >> 8): stays within [0..255] with no float conversions
+            val outR = (currR * currentWeight + pastR * previousWeight + 128) ushr 8
+            val outG = (currG * currentWeight + pastG * previousWeight + 128) ushr 8
+            val outB = (currB * currentWeight + pastB * previousWeight + 128) ushr 8
 
-            // Round instead of truncating: truncation drifts static scenes darker by up to 1 level per frame
             prev[i] = (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
         }
     }
@@ -160,7 +160,7 @@ internal class TemporalSmoother(
             // percentage = min(1., (1. - (difference^3)) * flickerReductionDifference)
             val percentage = min(1f, (1f - diff * diff * diff) * flickerMultiplier)
             // Same settling time at any frame rate: keep (1 - percentage) per reference frame
-            prevWeightLut[i] = (1f - percentage).pow(frameScale)
+            prevWeightLut[i] = ((1f - percentage).pow(frameScale) * 256f + 0.5f).toInt().coerceIn(0, 256)
         }
     }
 
