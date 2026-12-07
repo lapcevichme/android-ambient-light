@@ -27,8 +27,12 @@
     <string name="ambient_oled_mode">Режим OLED (глубокий черный)</string>
     <string name="ambient_oled_mode_desc">Отключает фоновое свечение на темных сценах для максимального контраста и экономии батареи</string>
     <string name="ambient_section_bars">ОБРАБОТКА ЧЕРНЫХ ПОЛОС (BAR DETECTION)</string>
-    <string name="ambient_letterbox">Детекция полос (Letterbox)</string>
-    <string name="ambient_letterbox_desc">Удаляет черные полосы сверху/снизу и с боков для правильного позиционирования лучей</string>
+    <string name="ambient_letterbox">Детекция полос сверху и снизу (Letterbox)</string>
+    <string name="ambient_letterbox_desc">Определяет горизонтальные черные полосы (21:9 кино/клипы) для точных лучей</string>
+    <string name="ambient_pillarbox">Детекция полос по бокам (Pillarbox)</string>
+    <string name="ambient_pillarbox_desc">Определяет вертикальные полосы (4:3 или вертикальные видео в 16:9); лучше выключить для стилизованных клипов с черным фоном</string>
+    <string name="ambient_crop_letterbox">Заливать полосы свечением</string>
+    <string name="ambient_crop_letterbox_desc">Обрезает черные полосы на плеере, чтобы лучи ложились поверх них (может обрезать вшитые субтитры)</string>
     <string name="ambient_section_fade">ЗАТУХАНИЕ ЛУЧЕЙ (SPREAD FADE)</string>
     <string name="ambient_fade_start">Начало затухания (Fade Start)</string>
     <string name="ambient_fade_curve">Кривая затухания (Fade Curve)</string>

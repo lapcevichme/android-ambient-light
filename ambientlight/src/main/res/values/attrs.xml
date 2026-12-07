@@ -11,6 +11,8 @@
         <attr name="ambientFlickerReduction" format="integer" />
         <attr name="ambientOledMode" format="boolean" />
         <attr name="ambientDetectLetterbox" format="boolean" />
+        <attr name="ambientDetectPillarbox" format="boolean" />
+        <attr name="ambientCropLetterbox" format="boolean" />
         <attr name="ambientFadeStart" format="float" />
         <attr name="ambientFadeCurve" format="float" />
         <attr name="ambientDirectionTop" format="boolean" />

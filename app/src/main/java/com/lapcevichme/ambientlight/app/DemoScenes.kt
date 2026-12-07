@@ -413,6 +413,7 @@ fun PureBlackSceneView(
     exoPlayer: ExoPlayer,
     videoAspect: Float,
     isCardMode: Boolean,
+    cropLetterbox: Boolean = false,
     playbackError: String?,
     onEnterFullscreen: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -478,11 +479,11 @@ fun PureBlackSceneView(
                     Modifier
                         .aspectRatio(videoAspect)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black)
+                        .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
                 } else {
                     Modifier
                         .aspectRatio(videoAspect)
-                        .background(Color.Black)
+                        .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
                 }
 
                 Column(
@@ -613,6 +614,7 @@ fun DraggablePipSceneView(
     videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
+    cropLetterbox: Boolean = false,
     playbackError: String?,
     onEnterFullscreen: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -679,7 +681,7 @@ fun DraggablePipSceneView(
                         height = with(density) { pipH.toDp() }
                     )
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.Black)
+                    .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
                     .pointerInput(maxX, maxY) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()

@@ -201,4 +201,31 @@ class LetterboxDetectorTest {
         assertEquals(0f, bounds.top, 0.001f)
         assertEquals(0f, bounds.bottom, 0.001f)
     }
+
+    @Test
+    fun pillarboxThenAsymmetricJumpToRightEdge_clearsCropImmediately() {
+        val detector = LetterboxDetector()
+        // 1. Symmetric centered yellow column (pillarbox ~35% on both sides)
+        val centeredColumn = createFrame(
+            barLeft = 44,
+            barRight = 44,
+            contentColor = argb(245, 240, 90)
+        )
+        val detected = feedFrames(detector, centeredColumn, frames = 40)
+        assertTrue("Expected pillarbox > 0.30, got ${detected.left}", detected.left > 0.30f)
+        assertTrue("Expected pillarbox > 0.30, got ${detected.right}", detected.right > 0.30f)
+
+        // 2. Sudden asymmetric shift: black on left, bright yellow reaches the right edge
+        val shiftedRight = createFrame(
+            barLeft = 80,
+            barRight = 0,
+            contentColor = argb(245, 240, 90)
+        )
+        // Advance past any throttle window and feed a single frame
+        val afterJump = detector.detectPixels(shiftedRight, width, height, nowMs = 5_000L)
+        assertEquals(0f, detector.targetCropBounds.left, 0.001f)
+        assertEquals(0f, detector.targetCropBounds.right, 0.001f)
+        assertEquals(0f, afterJump.left, 0.001f)
+        assertEquals(0f, afterJump.right, 0.001f)
+    }
 }

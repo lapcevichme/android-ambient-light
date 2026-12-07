@@ -38,6 +38,8 @@ class AmbientLightState(
     initialContrast: Float = 1.0f,
     initialIsOledMode: Boolean = false,
     initialDetectLetterbox: Boolean = true,
+    initialDetectPillarbox: Boolean = false,
+    initialCropLetterbox: Boolean = false,
     initialFadeStart: Float = 0.15f,
     initialFadeCurve: Float = 35f,
     initialDirectionTop: Boolean = true,
@@ -56,6 +58,8 @@ class AmbientLightState(
     var contrast by mutableFloatStateOf(initialContrast)
     var isOledMode by mutableStateOf(initialIsOledMode)
     var detectLetterbox by mutableStateOf(initialDetectLetterbox)
+    var detectPillarbox by mutableStateOf(initialDetectPillarbox)
+    var cropLetterbox by mutableStateOf(initialCropLetterbox)
     var fadeStart by mutableFloatStateOf(initialFadeStart)
     var fadeCurve by mutableFloatStateOf(initialFadeCurve)
     var directionTop by mutableStateOf(initialDirectionTop)
@@ -78,6 +82,8 @@ class AmbientLightState(
         contrast = 1.0f
         isOledMode = false
         detectLetterbox = true
+        detectPillarbox = false
+        cropLetterbox = false
         fadeStart = 0.15f
         fadeCurve = 35f
         directionTop = true
@@ -101,6 +107,8 @@ class AmbientLightState(
         backdropView.contrast = contrast
         backdropView.isOledMode = isOledMode
         backdropView.isLetterboxDetectionEnabled = detectLetterbox
+        backdropView.isPillarboxDetectionEnabled = detectPillarbox
+        backdropView.isLetterboxCropEnabled = cropLetterbox
         backdropView.fadeStart = fadeStart
         backdropView.fadeCurve = fadeCurve
         backdropView.directionTop = directionTop
@@ -126,6 +134,8 @@ fun rememberAmbientLightState(
     initialContrast: Float = 1.0f,
     initialIsOledMode: Boolean = false,
     initialDetectLetterbox: Boolean = true,
+    initialDetectPillarbox: Boolean = false,
+    initialCropLetterbox: Boolean = false,
     initialFadeStart: Float = 0.15f,
     initialFadeCurve: Float = 35f,
     initialDirectionTop: Boolean = true,
@@ -154,7 +164,9 @@ fun rememberAmbientLightState(
                     state.directionBottom,
                     state.directionLeft,
                     state.directionRight,
-                    state.maxFps
+                    state.maxFps,
+                    state.cropLetterbox,
+                    state.detectPillarbox
                 )
             },
             restore = { list ->
@@ -169,6 +181,8 @@ fun rememberAmbientLightState(
                     initialContrast = (list[7] as Number).toFloat(),
                     initialIsOledMode = list[8] as Boolean,
                     initialDetectLetterbox = list[9] as Boolean,
+                    initialDetectPillarbox = (list.getOrNull(18) as? Boolean) ?: false,
+                    initialCropLetterbox = (list.getOrNull(17) as? Boolean) ?: false,
                     initialFadeStart = (list[10] as Number).toFloat(),
                     initialFadeCurve = (list[11] as Number).toFloat(),
                     initialDirectionTop = list[12] as Boolean,
@@ -183,7 +197,8 @@ fun rememberAmbientLightState(
         AmbientLightState(
             initialEnabled, initialBlur, initialBrightness, initialVibrance,
             initialSpreadLimit, initialEdgeSize, initialFlickerReduction, initialContrast,
-            initialIsOledMode, initialDetectLetterbox, initialFadeStart, initialFadeCurve,
+            initialIsOledMode, initialDetectLetterbox, initialDetectPillarbox, initialCropLetterbox,
+            initialFadeStart, initialFadeCurve,
             initialDirectionTop, initialDirectionBottom, initialDirectionLeft, initialDirectionRight,
             initialMaxFps
         )

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -85,6 +86,7 @@ class AmbientBackdropView @JvmOverloads constructor(
                 startSurfaceCopyLoop(immediate = true)
             } else {
                 stopSurfaceCopyLoop()
+                clearVideoClipBounds()
             }
             postInvalidateOnAnimation()
         }
@@ -215,15 +217,65 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             if (!value) {
-                letterboxDetector.reset()
-                val zeroCrop = CropBounds()
-                ambientShader?.updateCrop(zeroCrop)
-                fallbackLastCrop = zeroCrop
+                letterboxDetector.resetHorizontal()
+                val updatedCrop = letterboxDetector.targetCropBounds
+                lastAppliedTargetCrop = updatedCrop
+                ambientShader?.updateCrop(updatedCrop)
+                fallbackLastCrop = updatedCrop
+                applyVideoClipBounds(updatedCrop)
                 refreshFallbackBuffer()
             } else {
                 captureAttachedFrame()
                 startSurfaceCopyLoop(immediate = true)
             }
+            postInvalidateOnAnimation()
+        }
+
+    /**
+     * Enables real-time detection of vertical black sidebars (pillarbox, e.g. 4:3 inside 16:9).
+     * Disabled by default: keeps stylized videos with intentional black sides true to the creator's
+     * framing and skips the second axis scan on standard 16:9 / 21:9 content.
+     */
+    var isPillarboxDetectionEnabled: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) {
+                letterboxDetector.resetVertical()
+                val updatedCrop = letterboxDetector.targetCropBounds
+                lastAppliedTargetCrop = updatedCrop
+                ambientShader?.updateCrop(updatedCrop)
+                fallbackLastCrop = updatedCrop
+                applyVideoClipBounds(updatedCrop)
+                refreshFallbackBuffer()
+            } else {
+                captureAttachedFrame()
+                startSurfaceCopyLoop(immediate = true)
+            }
+            postInvalidateOnAnimation()
+        }
+
+    /**
+     * When `true` (and [isLetterboxDetectionEnabled] is `true`), clips detected black bars on the
+     * attached video view via [View.setClipBounds] so ambient glow projects directly over the
+     * letterbox/pillarbox area (like youtube-ambilight's "Remove black bars").
+     *
+     * Disabled by default: requires a transparent background behind the video view, may clip
+     * hardcoded subtitles rendered inside black bars, and on [SurfaceView] requires API 29+.
+     */
+    var isLetterboxCropEnabled: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            ambientShader?.updateFullCrop(value)
+            if (value) {
+                ambientShader?.updateCrop(lastAppliedTargetCrop)
+                fallbackLastCrop = lastAppliedTargetCrop
+                applyVideoClipBounds(lastAppliedTargetCrop)
+            } else {
+                clearVideoClipBounds()
+            }
+            refreshFallbackBuffer()
             postInvalidateOnAnimation()
         }
 
@@ -294,6 +346,14 @@ class AmbientBackdropView @JvmOverloads constructor(
                         R.styleable.AmbientBackdropView_ambientDetectLetterbox,
                         isLetterboxDetectionEnabled
                     )
+                    isPillarboxDetectionEnabled = getBoolean(
+                        R.styleable.AmbientBackdropView_ambientDetectPillarbox,
+                        isPillarboxDetectionEnabled
+                    )
+                    isLetterboxCropEnabled = getBoolean(
+                        R.styleable.AmbientBackdropView_ambientCropLetterbox,
+                        isLetterboxCropEnabled
+                    )
                     fadeStart = getFloat(R.styleable.AmbientBackdropView_ambientFadeStart, fadeStart)
                     fadeCurve = getFloat(R.styleable.AmbientBackdropView_ambientFadeCurve, fadeCurve)
                     directionTop = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionTop, directionTop)
@@ -327,6 +387,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             shader.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
             shader.updateFadeParams(fadeStart, fadeCurve)
             shader.updateOledMode(isOledMode)
+            shader.updateFullCrop(isLetterboxCropEnabled)
             shader.updateVideoRect(videoNormLeft, videoNormTop, videoNormRight, videoNormBottom)
             shaderPaint.shader = shader.shader
         } catch (_: Throwable) {
@@ -427,6 +488,9 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var lastCapturedFrameTimeNs = 0L
     private val videoLocation = IntArray(2)
     private val backdropLocation = IntArray(2)
+    private val videoClipRect = Rect()
+    private var hasAppliedVideoClip = false
+    private var lastAppliedTargetCrop = CropBounds()
 
     // SurfaceView PixelCopy state (asynchronous capture on a dedicated HandlerThread)
     private var surfaceHolderCallback: SurfaceHolder.Callback? = null
@@ -529,6 +593,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private fun detachAllVideoViews() {
+        clearVideoClipBounds()
         unregisterAttachedListeners()
         attachedVideoViewRef = null
         attachedTextureViewRef = null
@@ -742,7 +807,8 @@ class AmbientBackdropView @JvmOverloads constructor(
                                 lastSurfaceFrameHash = frameHash
                                 staticSurfaceSinceMs = nowMs
                             }
-                            val isSettled = !isLetterboxDetectionEnabled || letterboxDetector.isSettled
+                            val anyBarDetection = isLetterboxDetectionEnabled || isPillarboxDetectionEnabled
+                            val isSettled = !anyBarDetection || letterboxDetector.isSettled
                             val isIdle = isSameFrame && isSettled &&
                                 (nowMs - staticSurfaceSinceMs) >= SURFACE_IDLE_DELAY_MS
 
@@ -900,6 +966,58 @@ class AmbientBackdropView @JvmOverloads constructor(
         val relBottom = relTop + videoView.height * videoView.scaleY * invScaleY
 
         updateVideoPosition(relLeft, relTop, relRight, relBottom)
+        if (isLetterboxCropEnabled) {
+            applyVideoClipBounds(lastAppliedTargetCrop)
+        }
+    }
+
+    private fun applyVideoClipBounds(crop: CropBounds) {
+        val videoView = attachedVideoViewRef?.get() ?: return
+        val anyBarDetection = isLetterboxDetectionEnabled || isPillarboxDetectionEnabled
+        if (!isLetterboxCropEnabled || !isAmbientEnabled || !anyBarDetection) {
+            clearVideoClipBounds()
+            return
+        }
+        if (videoView is SurfaceView && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            clearVideoClipBounds()
+            return
+        }
+        val w = videoView.width
+        val h = videoView.height
+        if (w <= 0 || h <= 0) return
+
+        if (crop.top <= 0.001f && crop.bottom <= 0.001f && crop.left <= 0.001f && crop.right <= 0.001f) {
+            clearVideoClipBounds()
+            return
+        }
+
+        val insetPx = kotlin.math.ceil(resources.displayMetrics.density.toDouble()).toInt().coerceAtLeast(2)
+        val left = if (crop.left > 0.001f) {
+            (kotlin.math.ceil((crop.left * w).toDouble()).toInt() + insetPx).coerceIn(0, w - 1)
+        } else 0
+        val top = if (crop.top > 0.001f) {
+            (kotlin.math.ceil((crop.top * h).toDouble()).toInt() + insetPx).coerceIn(0, h - 1)
+        } else 0
+        val right = if (crop.right > 0.001f) {
+            (kotlin.math.floor(((1f - crop.right) * w).toDouble()).toInt() - insetPx).coerceIn(left + 1, w)
+        } else w
+        val bottom = if (crop.bottom > 0.001f) {
+            (kotlin.math.floor(((1f - crop.bottom) * h).toDouble()).toInt() - insetPx).coerceIn(top + 1, h)
+        } else h
+        if (!hasAppliedVideoClip ||
+            videoClipRect.left != left || videoClipRect.top != top ||
+            videoClipRect.right != right || videoClipRect.bottom != bottom
+        ) {
+            videoClipRect.set(left, top, right, bottom)
+            videoView.clipBounds = videoClipRect
+            hasAppliedVideoClip = true
+        }
+    }
+
+    private fun clearVideoClipBounds() {
+        if (!hasAppliedVideoClip) return
+        attachedVideoViewRef?.get()?.clipBounds = null
+        hasAppliedVideoClip = false
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1048,15 +1166,23 @@ class AmbientBackdropView @JvmOverloads constructor(
                     continue
                 }
 
-                // Letterbox crop only applies to the glow above/below, pillarbox crop to the glow at the
-                // sides, blended across the player's diagonals (see AmbientShader)
-                val vertical = projectFallback(framePixels, fw, fh, fx, fy, 0f, crop.top, 0f, crop.bottom, stepPx, maxDistPx)
-                val horizontal = projectFallback(framePixels, fw, fh, fx, fy, crop.left, 0f, crop.right, 0f, stepPx, maxDistPx)
-                val edgeX = kotlin.math.abs(fx - player.centerX()) - playerHalfW
-                val edgeY = kotlin.math.abs(fy - player.centerY()) - playerHalfH
-                val blendPx = (stepPx * 0.25f).coerceAtLeast(1f)
-                val t = ((edgeY - edgeX + blendPx) / (2f * blendPx)).coerceIn(0f, 1f)
-                fallbackPixels[idx] = lerpArgb(horizontal, vertical, t * t * (3f - 2f * t))
+                if (isLetterboxCropEnabled) {
+                    fallbackPixels[idx] = projectFallback(
+                        framePixels, fw, fh, fx, fy,
+                        crop.left, crop.top, crop.right, crop.bottom,
+                        stepPx, maxDistPx
+                    )
+                } else {
+                    // Letterbox crop only applies to the glow above/below, pillarbox crop to the glow at the
+                    // sides, blended across the player's diagonals (see AmbientShader)
+                    val vertical = projectFallback(framePixels, fw, fh, fx, fy, 0f, crop.top, 0f, crop.bottom, stepPx, maxDistPx)
+                    val horizontal = projectFallback(framePixels, fw, fh, fx, fy, crop.left, 0f, crop.right, 0f, stepPx, maxDistPx)
+                    val edgeX = kotlin.math.abs(fx - player.centerX()) - playerHalfW
+                    val edgeY = kotlin.math.abs(fy - player.centerY()) - playerHalfH
+                    val blendPx = (stepPx * 0.25f).coerceAtLeast(1f)
+                    val t = ((edgeY - edgeX + blendPx) / (2f * blendPx)).coerceIn(0f, 1f)
+                    fallbackPixels[idx] = lerpArgb(horizontal, vertical, t * t * (3f - 2f * t))
+                }
             }
         }
 
@@ -1218,26 +1344,39 @@ class AmbientBackdropView @JvmOverloads constructor(
         rawFrame.getPixels(rawFramePixels, 0, w, 0, 0, w, h)
 
         val nowMs = SystemClock.uptimeMillis()
-        val crop = if (isLetterboxDetectionEnabled) {
-            letterboxDetector.detectPixels(rawFramePixels, w, h, nowMs)
+        val anyBarDetection = isLetterboxDetectionEnabled || isPillarboxDetectionEnabled
+        val crop = if (anyBarDetection) {
+            letterboxDetector.detectPixels(
+                rawFramePixels, w, h, nowMs,
+                detectHorizontal = isLetterboxDetectionEnabled,
+                detectVertical = isPillarboxDetectionEnabled
+            )
         } else {
             CropBounds()
         }
+        val targetCrop = if (anyBarDetection) {
+            letterboxDetector.targetCropBounds
+        } else {
+            CropBounds()
+        }
+        lastAppliedTargetCrop = targetCrop
+        applyVideoClipBounds(targetCrop)
+        val activeCrop = if (isLetterboxCropEnabled) targetCrop else crop
         val shader = ambientShader
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val smoothed = temporalSmoother.smoothPixels(rawFramePixels, w, h, nowMs)
-            shader.updateCrop(crop)
+            shader.updateCrop(activeCrop)
             shader.updateTexture(smoothed)
             hasValidFrame = true
         } else {
             temporalSmoother.smoothPixelsOnly(rawFramePixels, w, h, nowMs)
-            processFallbackFrame(crop)
+            processFallbackFrame(activeCrop)
             hasValidFrame = true
         }
         framesProcessed++
 
         // Extract average ambient color for UI elevation shadow tints
-        computeAverageColor(temporalSmoother.lastSmoothedPixels, w, h, crop)
+        computeAverageColor(temporalSmoother.lastSmoothedPixels, w, h, activeCrop)
 
         postInvalidateOnAnimation()
     }
@@ -1327,6 +1466,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         letterboxDetector.reset()
         temporalSmoother.reset()
         val zeroCrop = CropBounds()
+        lastAppliedTargetCrop = zeroCrop
+        clearVideoClipBounds()
         ambientShader?.updateCrop(zeroCrop)
         fallbackLastCrop = zeroCrop
         fallbackBufferDirty = false
@@ -1353,6 +1494,8 @@ class AmbientBackdropView @JvmOverloads constructor(
             state.flickerReduction = flickerReduction
             state.isOledMode = isOledMode
             state.isLetterboxDetectionEnabled = isLetterboxDetectionEnabled
+            state.isPillarboxDetectionEnabled = isPillarboxDetectionEnabled
+            state.isLetterboxCropEnabled = isLetterboxCropEnabled
             state.fadeStart = fadeStart
             state.fadeCurve = fadeCurve
             state.directionTop = directionTop
@@ -1381,6 +1524,8 @@ class AmbientBackdropView @JvmOverloads constructor(
             flickerReduction = state.flickerReduction
             isOledMode = state.isOledMode
             isLetterboxDetectionEnabled = state.isLetterboxDetectionEnabled
+            isPillarboxDetectionEnabled = state.isPillarboxDetectionEnabled
+            isLetterboxCropEnabled = state.isLetterboxCropEnabled
             fadeStart = state.fadeStart
             fadeCurve = state.fadeCurve
             directionTop = state.directionTop
@@ -1443,6 +1588,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         var flickerReduction: Int = 10
         var isOledMode: Boolean = false
         var isLetterboxDetectionEnabled: Boolean = true
+        var isPillarboxDetectionEnabled: Boolean = false
+        var isLetterboxCropEnabled: Boolean = false
         var fadeStart: Float = 0.15f
         var fadeCurve: Float = 35f
         var directionTop: Boolean = true
@@ -1464,6 +1611,8 @@ class AmbientBackdropView @JvmOverloads constructor(
             flickerReduction = parcel.readInt()
             isOledMode = parcel.readByte() != 0.toByte()
             isLetterboxDetectionEnabled = parcel.readByte() != 0.toByte()
+            isPillarboxDetectionEnabled = parcel.readByte() != 0.toByte()
+            isLetterboxCropEnabled = parcel.readByte() != 0.toByte()
             fadeStart = parcel.readFloat()
             fadeCurve = parcel.readFloat()
             directionTop = parcel.readByte() != 0.toByte()
@@ -1485,6 +1634,8 @@ class AmbientBackdropView @JvmOverloads constructor(
             out.writeInt(flickerReduction)
             out.writeByte(if (isOledMode) 1 else 0)
             out.writeByte(if (isLetterboxDetectionEnabled) 1 else 0)
+            out.writeByte(if (isPillarboxDetectionEnabled) 1 else 0)
+            out.writeByte(if (isLetterboxCropEnabled) 1 else 0)
             out.writeFloat(fadeStart)
             out.writeFloat(fadeCurve)
             out.writeByte(if (directionTop) 1 else 0)

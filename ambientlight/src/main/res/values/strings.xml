@@ -27,8 +27,12 @@
     <string name="ambient_oled_mode">OLED mode (true blacks)</string>
     <string name="ambient_oled_mode_desc">Disables ambient glow on dark scenes to save power and preserve deep blacks</string>
     <string name="ambient_section_bars">BLACK BARS DETECTION</string>
-    <string name="ambient_letterbox">Letterbox detection</string>
-    <string name="ambient_letterbox_desc">Removes horizontal and vertical black bars for accurate glow positioning</string>
+    <string name="ambient_letterbox">Letterbox detection (top &amp; bottom)</string>
+    <string name="ambient_letterbox_desc">Detects horizontal black bars (21:9 cinema/clips) for accurate glow positioning</string>
+    <string name="ambient_pillarbox">Pillarbox detection (left &amp; right)</string>
+    <string name="ambient_pillarbox_desc">Detects vertical side bars (4:3 or portrait clips inside 16:9); keep off for stylized videos with intentional black sides</string>
+    <string name="ambient_crop_letterbox">Fill black bars with glow</string>
+    <string name="ambient_crop_letterbox_desc">Clips detected black bars on the player so ambient rays project over them (may clip hardcoded subtitles)</string>
     <string name="ambient_section_fade">SPREAD FADE &amp; FALLOFF</string>
     <string name="ambient_fade_start">Fade start</string>
     <string name="ambient_fade_curve">Fade curve</string>

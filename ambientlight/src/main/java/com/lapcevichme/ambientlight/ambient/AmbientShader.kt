@@ -29,6 +29,7 @@ internal interface AmbientShaderDelegate {
     fun updateDirections(top: Boolean, right: Boolean, bottom: Boolean, left: Boolean)
     fun updateFadeParams(fadeStart: Float, fadeCurve: Float)
     fun updateOledMode(enabled: Boolean)
+    fun updateFullCrop(enabled: Boolean)
 }
 
 /**
@@ -61,6 +62,7 @@ internal class AmbientShader : AmbientShaderDelegate {
         uniform float uFadeStart;
         uniform float uFadeCurve;
         uniform float uOledMode;
+        uniform float uFullCrop;
 
         // Converts RGB color to HSV representation
         vec3 rgb2hsv(vec3 c) {
@@ -160,24 +162,31 @@ internal class AmbientShader : AmbientShaderDelegate {
                 return half4(0.0);
             }
 
-            // Blend across the player's diagonals (Kroos' direction triangles) to avoid a seam in the corners.
-            // Outside the narrow diagonal band, only one axis projection is needed (cuts texture evals in half).
-            float blendPx = max(stepPx * 0.25, 1.0);
-            float verticalWeight = smoothstep(-blendPx, blendPx, edgePx.y - edgePx.x);
-
             half4 projected;
-            if (verticalWeight <= 0.0) {
+            if (uFullCrop > 0.5) {
+                // Player view itself is clipped to the active content rect: project 360° from the
+                // full 2D cropped rect so corners radiate light instead of sampling black bars.
                 projected = project(fragCoord, playerMinPx, playerSizePx,
-                    float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
-            } else if (verticalWeight >= 1.0) {
-                projected = project(fragCoord, playerMinPx, playerSizePx,
-                    float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
+                    uCropOffset, uCropScale, stepPx, maxDistPx);
             } else {
-                half4 vertical = project(fragCoord, playerMinPx, playerSizePx,
-                    float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
-                half4 horizontal = project(fragCoord, playerMinPx, playerSizePx,
-                    float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
-                projected = mix(horizontal, vertical, verticalWeight);
+                // Blend across the player's diagonals (Kroos' direction triangles) to avoid a seam in the corners.
+                // Outside the narrow diagonal band, only one axis projection is needed (cuts texture evals in half).
+                float blendPx = max(stepPx * 0.25, 1.0);
+                float verticalWeight = smoothstep(-blendPx, blendPx, edgePx.y - edgePx.x);
+
+                if (verticalWeight <= 0.0) {
+                    projected = project(fragCoord, playerMinPx, playerSizePx,
+                        float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
+                } else if (verticalWeight >= 1.0) {
+                    projected = project(fragCoord, playerMinPx, playerSizePx,
+                        float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
+                } else {
+                    half4 vertical = project(fragCoord, playerMinPx, playerSizePx,
+                        float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
+                    half4 horizontal = project(fragCoord, playerMinPx, playerSizePx,
+                        float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
+                    projected = mix(horizontal, vertical, verticalWeight);
+                }
             }
 
             float falloff = projected.a;
@@ -239,6 +248,7 @@ internal class AmbientShader : AmbientShaderDelegate {
         updateDirections(top = true, right = true, bottom = true, left = true)
         updateFadeParams(fadeStart = 0.15f, fadeCurve = 35f)
         updateOledMode(false)
+        updateFullCrop(false)
     }
 
     override fun updateResolution(width: Float, height: Float) {
@@ -311,5 +321,9 @@ internal class AmbientShader : AmbientShaderDelegate {
 
     override fun updateOledMode(enabled: Boolean) {
         runtimeShader.setFloatUniform("uOledMode", if (enabled) 1f else 0f)
+    }
+
+    override fun updateFullCrop(enabled: Boolean) {
+        runtimeShader.setFloatUniform("uFullCrop", if (enabled) 1f else 0f)
     }
 }

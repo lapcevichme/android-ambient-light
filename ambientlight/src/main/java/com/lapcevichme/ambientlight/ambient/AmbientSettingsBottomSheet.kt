@@ -144,6 +144,10 @@ fun AmbientSettingsBottomSheet(
         onDirectionRightChange = { state.directionRight = it },
         detectLetterbox = state.detectLetterbox,
         onDetectLetterboxChange = { state.detectLetterbox = it },
+        detectPillarbox = state.detectPillarbox,
+        onDetectPillarboxChange = { state.detectPillarbox = it },
+        cropLetterbox = state.cropLetterbox,
+        onCropLetterboxChange = { state.cropLetterbox = it },
         fadeStart = state.fadeStart,
         onFadeStartChange = { state.fadeStart = it },
         fadeCurve = state.fadeCurve,
@@ -193,6 +197,10 @@ fun AmbientSettingsBottomSheet(
     onDirectionRightChange: (Boolean) -> Unit = {},
     detectLetterbox: Boolean = true,
     onDetectLetterboxChange: (Boolean) -> Unit = {},
+    detectPillarbox: Boolean = false,
+    onDetectPillarboxChange: (Boolean) -> Unit = {},
+    cropLetterbox: Boolean = false,
+    onCropLetterboxChange: (Boolean) -> Unit = {},
     fadeStart: Float = 0.15f,
     onFadeStartChange: (Float) -> Unit = {},
     fadeCurve: Float = 35f,
@@ -245,6 +253,10 @@ fun AmbientSettingsBottomSheet(
             onDirectionRightChange = onDirectionRightChange,
             detectLetterbox = detectLetterbox,
             onDetectLetterboxChange = onDetectLetterboxChange,
+            detectPillarbox = detectPillarbox,
+            onDetectPillarboxChange = onDetectPillarboxChange,
+            cropLetterbox = cropLetterbox,
+            onCropLetterboxChange = onCropLetterboxChange,
             fadeStart = fadeStart,
             onFadeStartChange = onFadeStartChange,
             fadeCurve = fadeCurve,
@@ -300,6 +312,10 @@ fun AmbientSettingsContent(
     onDirectionRightChange: (Boolean) -> Unit = {},
     detectLetterbox: Boolean = true,
     onDetectLetterboxChange: (Boolean) -> Unit = {},
+    detectPillarbox: Boolean = false,
+    onDetectPillarboxChange: (Boolean) -> Unit = {},
+    cropLetterbox: Boolean = false,
+    onCropLetterboxChange: (Boolean) -> Unit = {},
     fadeStart: Float = 0.15f,
     onFadeStartChange: (Float) -> Unit = {},
     fadeCurve: Float = 35f,
@@ -610,6 +626,29 @@ fun AmbientSettingsContent(
                             onCheckedChange = onDetectLetterboxChange,
                             colors = colors
                         )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        AmbientSwitchItem(
+                            title = stringResource(R.string.ambient_pillarbox),
+                            description = stringResource(R.string.ambient_pillarbox_desc),
+                            checked = detectPillarbox,
+                            onCheckedChange = onDetectPillarboxChange,
+                            colors = colors
+                        )
+
+                        AnimatedVisibility(visible = detectLetterbox || detectPillarbox) {
+                            Column {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                AmbientSwitchItem(
+                                    title = stringResource(R.string.ambient_crop_letterbox),
+                                    description = stringResource(R.string.ambient_crop_letterbox_desc),
+                                    checked = cropLetterbox,
+                                    onCheckedChange = onCropLetterboxChange,
+                                    colors = colors
+                                )
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(14.dp))
 

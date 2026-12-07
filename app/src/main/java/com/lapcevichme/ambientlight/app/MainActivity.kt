@@ -442,6 +442,7 @@ fun AmbientSandboxScreen() {
             videoAspect = videoAspect,
             videoTitle = activeVideoTitle,
             isEnabled = ambientState.isEnabled,
+            cropLetterbox = ambientState.cropLetterbox,
             onToggleEnabled = { ambientState.isEnabled = it },
             onExitFullscreen = { isFullscreen = false },
             onOpenSettings = { showSettingsSheet = true }
@@ -512,6 +513,7 @@ fun AmbientSandboxScreen() {
                         },
                         onEnterFullscreen = { isFullscreen = true },
                         isCardMode = isCardMode,
+                        cropLetterbox = ambientState.cropLetterbox,
                         onOpenSettings = { showSettingsSheet = true },
                         playbackError = playbackError,
                         onUpdateVideoTitle = { customVideoName = it },
@@ -526,6 +528,7 @@ fun AmbientSandboxScreen() {
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
                         isCardMode = isCardMode,
+                        cropLetterbox = ambientState.cropLetterbox,
                         playbackError = playbackError,
                         onEnterFullscreen = { isFullscreen = true },
                         onOpenSettings = { showSettingsSheet = true },
@@ -541,6 +544,7 @@ fun AmbientSandboxScreen() {
                         videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
+                        cropLetterbox = ambientState.cropLetterbox,
                         playbackError = playbackError,
                         onEnterFullscreen = { isFullscreen = true },
                         onOpenSettings = { showSettingsSheet = true },
@@ -868,6 +872,7 @@ fun FullscreenLandscapePlayer(
     videoAspect: Float,
     videoTitle: String,
     isEnabled: Boolean,
+    cropLetterbox: Boolean = false,
     onToggleEnabled: (Boolean) -> Unit,
     onExitFullscreen: () -> Unit,
     onOpenSettings: (() -> Unit)? = null
@@ -897,7 +902,7 @@ fun FullscreenLandscapePlayer(
             modifier = Modifier
                 .aspectRatio(videoAspect)
                 .align(Alignment.Center)
-                .background(Color.Black)
+                .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
         ) {
             key(videoView) {
                 AndroidView(
@@ -939,6 +944,7 @@ fun PortraitSandboxView(
     onOpenSettings: () -> Unit,
     playbackError: String?,
     isCardMode: Boolean,
+    cropLetterbox: Boolean = false,
     onUpdateVideoTitle: (String) -> Unit,
     controlsVisible: Boolean,
     onControlsVisibleChange: (Boolean) -> Unit
@@ -1016,11 +1022,11 @@ fun PortraitSandboxView(
                         Modifier
                             .aspectRatio(videoAspect)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black)
+                            .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
                     } else {
                         Modifier
                             .aspectRatio(videoAspect)
-                            .background(Color.Black)
+                            .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
                     }
 
                     Box(

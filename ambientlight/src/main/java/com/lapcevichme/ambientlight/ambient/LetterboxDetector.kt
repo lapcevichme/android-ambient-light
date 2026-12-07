@@ -68,7 +68,8 @@ internal class LetterboxDetector(
         val certainty: Float,
         val colorR: Int,
         val colorG: Int,
-        val colorB: Int
+        val colorB: Int,
+        val fullEdgeContent: Boolean = false
     )
 
     private data class HistoryEntry(
@@ -104,6 +105,9 @@ internal class LetterboxDetector(
 
     /** True once smooth reframing has fully converged to [targetBounds]. */
     val isSettled: Boolean get() = currentBounds == targetBounds
+
+    /** Latest unsmoothed target crop bounds (used for instant player view clipping). */
+    val targetCropBounds: CropBounds get() = targetBounds
 
     private val horizontalState = AxisState()
     private val verticalState = AxisState()
@@ -166,10 +170,12 @@ internal class LetterboxDetector(
             return currentBounds
         }
         currentBounds = CropBounds(
-            top = lerp(currentBounds.top, targetBounds.top, smoothingSpeed),
-            bottom = lerp(currentBounds.bottom, targetBounds.bottom, smoothingSpeed),
-            left = lerp(currentBounds.left, targetBounds.left, smoothingSpeed),
-            right = lerp(currentBounds.right, targetBounds.right, smoothingSpeed)
+            // Snap immediately when bars shrink/disappear so active video is never clipped;
+            // smoothly ease in when bars grow.
+            top = if (targetBounds.top < currentBounds.top) targetBounds.top else lerp(currentBounds.top, targetBounds.top, smoothingSpeed),
+            bottom = if (targetBounds.bottom < currentBounds.bottom) targetBounds.bottom else lerp(currentBounds.bottom, targetBounds.bottom, smoothingSpeed),
+            left = if (targetBounds.left < currentBounds.left) targetBounds.left else lerp(currentBounds.left, targetBounds.left, smoothingSpeed),
+            right = if (targetBounds.right < currentBounds.right) targetBounds.right else lerp(currentBounds.right, targetBounds.right, smoothingSpeed)
         )
         return currentBounds
     }
@@ -181,10 +187,19 @@ internal class LetterboxDetector(
         pixels: IntArray,
         width: Int,
         height: Int,
-        nowMs: Long = 0L
+        nowMs: Long = 0L,
+        detectHorizontal: Boolean = true,
+        detectVertical: Boolean = true
     ): CropBounds {
         if (width < MIN_DIMENSION || height < MIN_DIMENSION || pixels.size < width * height) {
             return currentBounds
+        }
+
+        if (!detectHorizontal && horizontalState.currentPercentage != null) {
+            horizontalState.reset()
+        }
+        if (!detectVertical && verticalState.currentPercentage != null) {
+            verticalState.reset()
         }
 
         if (shouldAnalyze(nowMs)) {
@@ -199,39 +214,44 @@ internal class LetterboxDetector(
             val prevHoriz = horizontalState.currentPercentage
             val prevVert = verticalState.currentPercentage
 
-            val horizInfo = detectAxis(
-                pixels = pixels,
-                width = width,
-                height = height,
-                isHorizontalBar = true,
-                currentPercentage = prevHoriz ?: 0f,
-                xOffset = xOffset
-            )
-            val vertInfo = detectAxis(
-                pixels = pixels,
-                width = width,
-                height = height,
-                isHorizontalBar = false,
-                currentPercentage = prevVert ?: 0f,
-                xOffset = xOffset
-            )
+            val horizInfo = if (detectHorizontal) {
+                detectAxis(
+                    pixels = pixels,
+                    width = width,
+                    height = height,
+                    isHorizontalBar = true,
+                    currentPercentage = prevHoriz ?: 0f,
+                    xOffset = xOffset
+                )
+            } else null
 
-            var horizPct = averagePercentage(horizInfo, horizontalState, minPercentage)
-            var vertPct = averagePercentage(vertInfo, verticalState, minPercentage)
+            val vertInfo = if (detectVertical) {
+                detectAxis(
+                    pixels = pixels,
+                    width = width,
+                    height = height,
+                    isHorizontalBar = false,
+                    currentPercentage = prevVert ?: 0f,
+                    xOffset = xOffset
+                )
+            } else null
+
+            var horizPct = horizInfo?.let { averagePercentage(it, horizontalState, minPercentage) }
+            var vertPct = vertInfo?.let { averagePercentage(it, verticalState, minPercentage) }
 
             if (firstDetection) {
-                if (horizPct == null) horizPct = 0f
-                if (vertPct == null) vertPct = 0f
+                if (detectHorizontal && horizPct == null) horizPct = 0f
+                if (detectVertical && vertPct == null) vertPct = 0f
             }
 
-            if (horizPct != null) {
+            if (horizInfo != null && horizPct != null) {
                 horizontalState.currentPercentage = horizPct
                 horizontalState.colorR = horizInfo.colorR
                 horizontalState.colorG = horizInfo.colorG
                 horizontalState.colorB = horizInfo.colorB
                 horizontalState.hasColor = true
             }
-            if (vertPct != null) {
+            if (vertInfo != null && vertPct != null) {
                 verticalState.currentPercentage = vertPct
                 verticalState.colorR = vertInfo.colorR
                 verticalState.colorG = vertInfo.colorG
@@ -243,9 +263,9 @@ internal class LetterboxDetector(
                 (vertPct != null && vertPct != prevVert)
 
             val detectedLargeChange =
-                (horizInfo.percentage != null && horizInfo.percentage > minPercentage &&
+                (horizInfo?.percentage != null && horizInfo.percentage > minPercentage &&
                     abs(horizInfo.percentage - (prevHoriz ?: 0f)) > LARGE_CHANGE_THRESHOLD) ||
-                    (vertInfo.percentage != null && vertInfo.percentage > minPercentage &&
+                    (vertInfo?.percentage != null && vertInfo.percentage > minPercentage &&
                         abs(vertInfo.percentage - (prevVert ?: 0f)) > LARGE_CHANGE_THRESHOLD)
 
             if (barsChanged || detectedLargeChange) {
@@ -262,9 +282,15 @@ internal class LetterboxDetector(
                 else -> THROTTLE_IDLE_MS
             }
 
-            val hFrac = ((horizontalState.currentPercentage ?: 0f) / 100f).coerceIn(0f, MAX_BAR_FRACTION)
-            val vFrac = ((verticalState.currentPercentage ?: 0f) / 100f).coerceIn(0f, MAX_BAR_FRACTION)
+            val hFrac = if (detectHorizontal) ((horizontalState.currentPercentage ?: 0f) / 100f).coerceIn(0f, MAX_BAR_FRACTION) else 0f
+            val vFrac = if (detectVertical) ((verticalState.currentPercentage ?: 0f) / 100f).coerceIn(0f, MAX_BAR_FRACTION) else 0f
             targetBounds = CropBounds(top = hFrac, bottom = hFrac, left = vFrac, right = vFrac)
+        } else {
+            val hFrac = if (detectHorizontal) targetBounds.top else 0f
+            val vFrac = if (detectVertical) targetBounds.left else 0f
+            if (hFrac != targetBounds.top || vFrac != targetBounds.left) {
+                targetBounds = CropBounds(top = hFrac, bottom = hFrac, left = vFrac, right = vFrac)
+            }
         }
 
         // Smooth reframing runs on every frame regardless of throttling
@@ -347,6 +373,25 @@ internal class LetterboxDetector(
             clear()
             addAll(topEdges)
             addAll(bottomEdges)
+        }
+
+        // If an entire side (top/left or bottom/right) has bright content right at the frame border,
+        // drop any active bar immediately instead of waiting for history majority (prevents clipping
+        // asymmetric shifts like a pillarboxed subject jumping to one edge).
+        val ignoreEdge = (primaryLen / 128).coerceIn(0, 2)
+        val borderThreshold = ignoreEdge + 1
+        val minFullSideHits = ceil(lineCount * 0.8f).toInt().coerceAtLeast(1)
+        val topAtBorder = topEdges.count { it.certainty >= SURE_CERTAINTY && it.yIndex <= borderThreshold } >= minFullSideHits
+        val bottomAtBorder = bottomEdges.count { it.certainty >= SURE_CERTAINTY && it.yIndex <= borderThreshold } >= minFullSideHits
+        if (currentPercentage > 0f && (topAtBorder || bottomAtBorder)) {
+            return AxisDetectionResult(
+                percentage = 0f,
+                certainty = 1f,
+                colorR = refR,
+                colorG = refG,
+                colorB = refB,
+                fullEdgeContent = true
+            )
         }
 
         // 4. Filter outlier scanlines (subtitles/logos) and validate straightness + symmetry
@@ -923,6 +968,12 @@ internal class LetterboxDetector(
             }
         }
 
+        if (info.fullEdgeContent) {
+            history.clear()
+            history.add(HistoryEntry(0f, 1f, info.colorR, info.colorG, info.colorB))
+            return 0f
+        }
+
         if (percentage == null) {
             if (history.isEmpty() && (currentPercentage == null || currentPercentage == 0f)) {
                 history.add(HistoryEntry(0f, 1f, info.colorR, info.colorG, info.colorB))
@@ -1030,6 +1081,18 @@ internal class LetterboxDetector(
         val diff = stop - start
         if (abs(diff) < 0.002f) return stop
         return start + diff * amount
+    }
+
+    fun resetHorizontal() {
+        horizontalState.reset()
+        currentBounds = currentBounds.copy(top = 0f, bottom = 0f)
+        targetBounds = targetBounds.copy(top = 0f, bottom = 0f)
+    }
+
+    fun resetVertical() {
+        verticalState.reset()
+        currentBounds = currentBounds.copy(left = 0f, right = 0f)
+        targetBounds = targetBounds.copy(left = 0f, right = 0f)
     }
 
     fun reset() {
