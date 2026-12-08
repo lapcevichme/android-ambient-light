@@ -106,6 +106,9 @@ internal class LetterboxDetector(
     /** True once smooth reframing has fully converged to [targetBounds]. */
     val isSettled: Boolean get() = currentBounds == targetBounds
 
+    /** Latest smoothed crop bounds. */
+    val currentCropBounds: CropBounds get() = currentBounds
+
     /** Latest unsmoothed target crop bounds (used for instant player view clipping). */
     val targetCropBounds: CropBounds get() = targetBounds
 
@@ -209,7 +212,8 @@ internal class LetterboxDetector(
             val xOffset = computeXOffset(xOffsetIndex, historySize)
 
             val minPercentage = MIN_BAR_PERCENTAGE + offsetPercentage
-            val firstDetection = horizontalState.history.isEmpty() && verticalState.history.isEmpty()
+            val firstHorizontal = horizontalState.history.isEmpty()
+            val firstVertical = verticalState.history.isEmpty()
 
             val prevHoriz = horizontalState.currentPercentage
             val prevVert = verticalState.currentPercentage
@@ -239,9 +243,11 @@ internal class LetterboxDetector(
             var horizPct = horizInfo?.let { averagePercentage(it, horizontalState, minPercentage) }
             var vertPct = vertInfo?.let { averagePercentage(it, verticalState, minPercentage) }
 
-            if (firstDetection) {
-                if (detectHorizontal && horizPct == null) horizPct = 0f
-                if (detectVertical && vertPct == null) vertPct = 0f
+            if (firstHorizontal && detectHorizontal && horizPct == null) {
+                horizPct = 0f
+            }
+            if (firstVertical && detectVertical && vertPct == null) {
+                vertPct = 0f
             }
 
             if (horizInfo != null && horizPct != null) {
@@ -349,7 +355,8 @@ internal class LetterboxDetector(
                 certainty = 1f,
                 colorR = refR,
                 colorG = refG,
-                colorB = refB
+                colorB = refB,
+                fullEdgeContent = currentPercentage > 0f
             )
         }
 
@@ -1081,6 +1088,11 @@ internal class LetterboxDetector(
         val diff = stop - start
         if (abs(diff) < 0.002f) return stop
         return start + diff * amount
+    }
+
+    fun invalidateThrottle() {
+        lastDetectionTimeMs = -1L
+        currentThrottleMs = 0L
     }
 
     fun resetHorizontal() {

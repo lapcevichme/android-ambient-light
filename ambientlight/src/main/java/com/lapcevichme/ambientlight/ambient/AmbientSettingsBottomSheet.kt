@@ -154,6 +154,8 @@ fun AmbientSettingsBottomSheet(
         onFadeCurveChange = { state.fadeCurve = it },
         oledMode = state.isOledMode,
         onOledModeChange = { state.isOledMode = it },
+        directionalBlur = state.directionalBlur,
+        onDirectionalBlurChange = { state.directionalBlur = it },
         onResetDefaults = { state.resetToDefaults() },
         modifier = modifier,
         colors = colors
@@ -197,17 +199,19 @@ fun AmbientSettingsBottomSheet(
     onDirectionRightChange: (Boolean) -> Unit = {},
     detectLetterbox: Boolean = true,
     onDetectLetterboxChange: (Boolean) -> Unit = {},
-    detectPillarbox: Boolean = false,
-    onDetectPillarboxChange: (Boolean) -> Unit = {},
-    cropLetterbox: Boolean = false,
-    onCropLetterboxChange: (Boolean) -> Unit = {},
     fadeStart: Float = 0.15f,
     onFadeStartChange: (Float) -> Unit = {},
     fadeCurve: Float = 35f,
     onFadeCurveChange: (Float) -> Unit = {},
     oledMode: Boolean = false,
     onOledModeChange: (Boolean) -> Unit = {},
-    onResetDefaults: (() -> Unit)? = null
+    onResetDefaults: (() -> Unit)? = null,
+    detectPillarbox: Boolean = false,
+    onDetectPillarboxChange: (Boolean) -> Unit = {},
+    cropLetterbox: Boolean = false,
+    onCropLetterboxChange: (Boolean) -> Unit = {},
+    directionalBlur: Boolean = false,
+    onDirectionalBlurChange: (Boolean) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -263,6 +267,8 @@ fun AmbientSettingsBottomSheet(
             onFadeCurveChange = onFadeCurveChange,
             oledMode = oledMode,
             onOledModeChange = onOledModeChange,
+            directionalBlur = directionalBlur,
+            onDirectionalBlurChange = onDirectionalBlurChange,
             colors = colors,
             onClose = {
                 coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
@@ -312,10 +318,6 @@ fun AmbientSettingsContent(
     onDirectionRightChange: (Boolean) -> Unit = {},
     detectLetterbox: Boolean = true,
     onDetectLetterboxChange: (Boolean) -> Unit = {},
-    detectPillarbox: Boolean = false,
-    onDetectPillarboxChange: (Boolean) -> Unit = {},
-    cropLetterbox: Boolean = false,
-    onCropLetterboxChange: (Boolean) -> Unit = {},
     fadeStart: Float = 0.15f,
     onFadeStartChange: (Float) -> Unit = {},
     fadeCurve: Float = 35f,
@@ -323,7 +325,13 @@ fun AmbientSettingsContent(
     oledMode: Boolean = false,
     onOledModeChange: (Boolean) -> Unit = {},
     onClose: (() -> Unit)? = null,
-    onResetDefaults: (() -> Unit)? = null
+    onResetDefaults: (() -> Unit)? = null,
+    detectPillarbox: Boolean = false,
+    onDetectPillarboxChange: (Boolean) -> Unit = {},
+    cropLetterbox: Boolean = false,
+    onCropLetterboxChange: (Boolean) -> Unit = {},
+    directionalBlur: Boolean = false,
+    onDirectionalBlurChange: (Boolean) -> Unit = {}
 ) {
     var isAdvancedExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -604,6 +612,16 @@ fun AmbientSettingsContent(
                             description = stringResource(R.string.ambient_oled_mode_desc),
                             checked = oledMode,
                             onCheckedChange = onOledModeChange,
+                            colors = colors
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        AmbientSwitchItem(
+                            title = stringResource(R.string.ambient_directional_blur),
+                            description = stringResource(R.string.ambient_directional_blur_desc),
+                            checked = directionalBlur,
+                            onCheckedChange = onDirectionalBlurChange,
                             colors = colors
                         )
 

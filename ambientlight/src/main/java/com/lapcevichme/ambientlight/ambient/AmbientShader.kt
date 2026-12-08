@@ -30,6 +30,7 @@ internal interface AmbientShaderDelegate {
     fun updateFadeParams(fadeStart: Float, fadeCurve: Float)
     fun updateOledMode(enabled: Boolean)
     fun updateFullCrop(enabled: Boolean)
+    fun updateDirectionalBlur(strength: Float)
 }
 
 /**
@@ -63,6 +64,7 @@ internal class AmbientShader : AmbientShaderDelegate {
         uniform float uFadeCurve;
         uniform float uOledMode;
         uniform float uFullCrop;
+        uniform float uDirectionalBlur;
 
         // Converts RGB color to HSV representation
         vec3 rgb2hsv(vec3 c) {
@@ -114,8 +116,35 @@ internal class AmbientShader : AmbientShaderDelegate {
             float2 offsetPx = fragPx - (playerMinPx + cropOffset * playerSizePx + halfPx);
             float growPx = max(abs(offsetPx.x) - halfPx.x, abs(offsetPx.y) - halfPx.y);
 
-            float2 q;
             float falloff = 1.0;
+            if (growPx > 0.0) {
+                // Isotropic distance falloff in physical pixels (rounded around corners)
+                falloff = glowFalloff(length(max(abs(offsetPx) - halfPx, float2(0.0))), maxDistPx);
+                if (falloff <= 0.0) return half4(0.0);
+            }
+            // Inset by 0.5 texel so bilinear filtering never bleeds black letterbox/pillarbox bars into the edge
+            float2 minPx = cropOffset * uTextureResolution + 0.5;
+            float2 maxPx = (cropOffset + cropScale) * uTextureResolution - 0.5;
+            float2 loPx = min(minPx, maxPx);
+            float2 hiPx = max(minPx, maxPx);
+
+            if (uDirectionalBlur > 0.001 && growPx > 0.0) {
+                // Anisotropic blur along the ray depth: sample strictly inward (sampleLevel >= baseSteps)
+                // so rays stay crisp sideways against adjacent black regions and scale with blur strength.
+                half3 acc = half3(0.0);
+                float baseSteps = growPx / stepPx;
+                float depthSpan = (0.5 + baseSteps * 0.75) * uDirectionalBlur;
+                for (int i = 0; i < 7; i++) {
+                    float t = float(i) / 6.0;
+                    float sampleLevel = baseSteps + 0.15 + t * depthSpan;
+                    float2 sq = offsetPx / (halfPx + sampleLevel * stepPx);
+                    float2 sp = clamp(mix(minPx, maxPx, clamp(sq, -1.0, 1.0) * 0.5 + 0.5), loPx, hiPx);
+                    acc += videoTexture.eval(sp).rgb;
+                }
+                return half4(acc / 7.0, falloff);
+            }
+
+            float2 q;
             if (growPx <= 0.0) {
                 q = offsetPx / halfPx;
             } else {
@@ -123,14 +152,8 @@ internal class AmbientShader : AmbientShaderDelegate {
                 // in narrow glow areas. +0.5 keeps his average sampling depth (half a step inside).
                 float level = growPx / stepPx + 0.5;
                 q = offsetPx / (halfPx + level * stepPx);
-                // Isotropic distance falloff in physical pixels (rounded around corners)
-                falloff = glowFalloff(length(max(abs(offsetPx) - halfPx, float2(0.0))), maxDistPx);
             }
-            // Inset by 0.5 texel so bilinear filtering never bleeds black letterbox/pillarbox bars into the edge
-            float2 minPx = cropOffset * uTextureResolution + 0.5;
-            float2 maxPx = (cropOffset + cropScale) * uTextureResolution - 0.5;
-            float2 samplePx = mix(minPx, maxPx, clamp(q, -1.0, 1.0) * 0.5 + 0.5);
-            samplePx = clamp(samplePx, min(minPx, maxPx), max(minPx, maxPx));
+            float2 samplePx = clamp(mix(minPx, maxPx, clamp(q, -1.0, 1.0) * 0.5 + 0.5), loPx, hiPx);
             return half4(videoTexture.eval(samplePx).rgb, falloff);
         }
 
@@ -185,7 +208,13 @@ internal class AmbientShader : AmbientShaderDelegate {
                         float2(0.0, uCropOffset.y), float2(1.0, uCropScale.y), stepPx, maxDistPx);
                     half4 horizontal = project(fragCoord, playerMinPx, playerSizePx,
                         float2(uCropOffset.x, 0.0), float2(uCropScale.x, 1.0), stepPx, maxDistPx);
-                    projected = mix(horizontal, vertical, verticalWeight);
+                    float outA = mix(horizontal.a, vertical.a, verticalWeight);
+                    if (outA <= 0.0001) {
+                        projected = half4(0.0);
+                    } else {
+                        half3 pm = mix(horizontal.rgb * horizontal.a, vertical.rgb * vertical.a, verticalWeight);
+                        projected = half4(pm / outA, outA);
+                    }
                 }
             }
 
@@ -249,6 +278,7 @@ internal class AmbientShader : AmbientShaderDelegate {
         updateFadeParams(fadeStart = 0.15f, fadeCurve = 35f)
         updateOledMode(false)
         updateFullCrop(false)
+        updateDirectionalBlur(0f)
     }
 
     override fun updateResolution(width: Float, height: Float) {
@@ -325,5 +355,10 @@ internal class AmbientShader : AmbientShaderDelegate {
 
     override fun updateFullCrop(enabled: Boolean) {
         runtimeShader.setFloatUniform("uFullCrop", if (enabled) 1f else 0f)
+    }
+
+    override fun updateDirectionalBlur(strength: Float) {
+        val safe = if (strength.isFinite()) strength.coerceAtLeast(0f) else 0f
+        runtimeShader.setFloatUniform("uDirectionalBlur", safe)
     }
 }

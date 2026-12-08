@@ -26,6 +26,8 @@
     <string name="ambient_contrast">Контрастность</string>
     <string name="ambient_oled_mode">Режим OLED (глубокий черный)</string>
     <string name="ambient_oled_mode_desc">Отключает фоновое свечение на темных сценах для максимального контраста и экономии батареи</string>
+    <string name="ambient_directional_blur">Направленные лучи</string>
+    <string name="ambient_directional_blur_desc">Размытие вдоль лучей без сильного растекания вбок на черный фон</string>
     <string name="ambient_section_bars">ОБРАБОТКА ЧЕРНЫХ ПОЛОС (BAR DETECTION)</string>
     <string name="ambient_letterbox">Детекция полос сверху и снизу (Letterbox)</string>
     <string name="ambient_letterbox_desc">Определяет горизонтальные черные полосы (21:9 кино/клипы) для точных лучей</string>

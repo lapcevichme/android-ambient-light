@@ -26,6 +26,8 @@
     <string name="ambient_contrast">Contrast</string>
     <string name="ambient_oled_mode">OLED mode (true blacks)</string>
     <string name="ambient_oled_mode_desc">Disables ambient glow on dark scenes to save power and preserve deep blacks</string>
+    <string name="ambient_directional_blur">Directional rays</string>
+    <string name="ambient_directional_blur_desc">Blurs along ray direction instead of spreading sideways into black areas</string>
     <string name="ambient_section_bars">BLACK BARS DETECTION</string>
     <string name="ambient_letterbox">Letterbox detection (top &amp; bottom)</string>
     <string name="ambient_letterbox_desc">Detects horizontal black bars (21:9 cinema/clips) for accurate glow positioning</string>

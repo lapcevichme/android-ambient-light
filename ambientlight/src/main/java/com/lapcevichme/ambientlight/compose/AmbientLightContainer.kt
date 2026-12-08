@@ -38,15 +38,16 @@ class AmbientLightState(
     initialContrast: Float = 1.0f,
     initialIsOledMode: Boolean = false,
     initialDetectLetterbox: Boolean = true,
-    initialDetectPillarbox: Boolean = false,
-    initialCropLetterbox: Boolean = false,
     initialFadeStart: Float = 0.15f,
     initialFadeCurve: Float = 35f,
     initialDirectionTop: Boolean = true,
     initialDirectionBottom: Boolean = true,
     initialDirectionLeft: Boolean = true,
     initialDirectionRight: Boolean = true,
-    initialMaxFps: Int = 30
+    initialMaxFps: Int = 30,
+    initialDetectPillarbox: Boolean = false,
+    initialCropLetterbox: Boolean = false,
+    initialDirectionalBlur: Boolean = false
 ) {
     var isEnabled by mutableStateOf(initialEnabled)
     var blur by mutableFloatStateOf(initialBlur)
@@ -67,6 +68,7 @@ class AmbientLightState(
     var directionLeft by mutableStateOf(initialDirectionLeft)
     var directionRight by mutableStateOf(initialDirectionRight)
     var maxFps by mutableIntStateOf(initialMaxFps)
+    var directionalBlur by mutableStateOf(initialDirectionalBlur)
 
     /**
      * Resets all parameters to their optimal default settings.
@@ -91,6 +93,7 @@ class AmbientLightState(
         directionLeft = true
         directionRight = true
         maxFps = 30
+        directionalBlur = false
     }
 
     /**
@@ -116,6 +119,7 @@ class AmbientLightState(
         backdropView.directionLeft = directionLeft
         backdropView.directionRight = directionRight
         backdropView.maxFps = maxFps
+        backdropView.isDirectionalBlurEnabled = directionalBlur
     }
 }
 
@@ -134,15 +138,16 @@ fun rememberAmbientLightState(
     initialContrast: Float = 1.0f,
     initialIsOledMode: Boolean = false,
     initialDetectLetterbox: Boolean = true,
-    initialDetectPillarbox: Boolean = false,
-    initialCropLetterbox: Boolean = false,
     initialFadeStart: Float = 0.15f,
     initialFadeCurve: Float = 35f,
     initialDirectionTop: Boolean = true,
     initialDirectionBottom: Boolean = true,
     initialDirectionLeft: Boolean = true,
     initialDirectionRight: Boolean = true,
-    initialMaxFps: Int = 30
+    initialMaxFps: Int = 30,
+    initialDetectPillarbox: Boolean = false,
+    initialCropLetterbox: Boolean = false,
+    initialDirectionalBlur: Boolean = false
 ): AmbientLightState {
     return rememberSaveable(
         saver = Saver(
@@ -165,8 +170,9 @@ fun rememberAmbientLightState(
                     state.directionLeft,
                     state.directionRight,
                     state.maxFps,
+                    state.detectPillarbox,
                     state.cropLetterbox,
-                    state.detectPillarbox
+                    state.directionalBlur
                 )
             },
             restore = { list ->
@@ -181,26 +187,41 @@ fun rememberAmbientLightState(
                     initialContrast = (list[7] as Number).toFloat(),
                     initialIsOledMode = list[8] as Boolean,
                     initialDetectLetterbox = list[9] as Boolean,
-                    initialDetectPillarbox = (list.getOrNull(18) as? Boolean) ?: false,
-                    initialCropLetterbox = (list.getOrNull(17) as? Boolean) ?: false,
                     initialFadeStart = (list[10] as Number).toFloat(),
                     initialFadeCurve = (list[11] as Number).toFloat(),
                     initialDirectionTop = list[12] as Boolean,
                     initialDirectionBottom = list[13] as Boolean,
                     initialDirectionLeft = list[14] as Boolean,
                     initialDirectionRight = list[15] as Boolean,
-                    initialMaxFps = (list.getOrNull(16) as? Number)?.toInt() ?: 30
+                    initialMaxFps = (list.getOrNull(16) as? Number)?.toInt() ?: 30,
+                    initialDetectPillarbox = (list.getOrNull(17) as? Boolean) ?: false,
+                    initialCropLetterbox = (list.getOrNull(18) as? Boolean) ?: false,
+                    initialDirectionalBlur = (list.getOrNull(19) as? Boolean) ?: false
                 )
             }
         )
     ) {
         AmbientLightState(
-            initialEnabled, initialBlur, initialBrightness, initialVibrance,
-            initialSpreadLimit, initialEdgeSize, initialFlickerReduction, initialContrast,
-            initialIsOledMode, initialDetectLetterbox, initialDetectPillarbox, initialCropLetterbox,
-            initialFadeStart, initialFadeCurve,
-            initialDirectionTop, initialDirectionBottom, initialDirectionLeft, initialDirectionRight,
-            initialMaxFps
+            initialEnabled = initialEnabled,
+            initialBlur = initialBlur,
+            initialBrightness = initialBrightness,
+            initialVibrance = initialVibrance,
+            initialSpreadLimit = initialSpreadLimit,
+            initialEdgeSize = initialEdgeSize,
+            initialFlickerReduction = initialFlickerReduction,
+            initialContrast = initialContrast,
+            initialIsOledMode = initialIsOledMode,
+            initialDetectLetterbox = initialDetectLetterbox,
+            initialFadeStart = initialFadeStart,
+            initialFadeCurve = initialFadeCurve,
+            initialDirectionTop = initialDirectionTop,
+            initialDirectionBottom = initialDirectionBottom,
+            initialDirectionLeft = initialDirectionLeft,
+            initialDirectionRight = initialDirectionRight,
+            initialMaxFps = initialMaxFps,
+            initialDetectPillarbox = initialDetectPillarbox,
+            initialCropLetterbox = initialCropLetterbox,
+            initialDirectionalBlur = initialDirectionalBlur
         )
     }
 }

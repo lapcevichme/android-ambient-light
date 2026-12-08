@@ -20,5 +20,6 @@
         <attr name="ambientDirectionLeft" format="boolean" />
         <attr name="ambientDirectionRight" format="boolean" />
         <attr name="ambientMaxFps" format="integer" />
+        <attr name="ambientDirectionalBlur" format="boolean" />
     </declare-styleable>
 </resources>

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.SurfaceView
@@ -433,6 +434,12 @@ fun AmbientSandboxScreen() {
         { view -> ambientState.applyTo(view) }
     }
 
+    val effectiveCropLetterbox = ambientState.isEnabled &&
+        ambientState.cropLetterbox &&
+        (ambientState.detectLetterbox || ambientState.detectPillarbox) &&
+        playbackError == null &&
+        !(activeVideoView is SurfaceView && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+
     if (isFullscreen) {
         FullscreenLandscapePlayer(
             backdropView = backdropView,
@@ -442,7 +449,7 @@ fun AmbientSandboxScreen() {
             videoAspect = videoAspect,
             videoTitle = activeVideoTitle,
             isEnabled = ambientState.isEnabled,
-            cropLetterbox = ambientState.cropLetterbox,
+            cropLetterbox = effectiveCropLetterbox,
             onToggleEnabled = { ambientState.isEnabled = it },
             onExitFullscreen = { isFullscreen = false },
             onOpenSettings = { showSettingsSheet = true }
@@ -513,7 +520,7 @@ fun AmbientSandboxScreen() {
                         },
                         onEnterFullscreen = { isFullscreen = true },
                         isCardMode = isCardMode,
-                        cropLetterbox = ambientState.cropLetterbox,
+                        cropLetterbox = effectiveCropLetterbox,
                         onOpenSettings = { showSettingsSheet = true },
                         playbackError = playbackError,
                         onUpdateVideoTitle = { customVideoName = it },
@@ -528,7 +535,7 @@ fun AmbientSandboxScreen() {
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
                         isCardMode = isCardMode,
-                        cropLetterbox = ambientState.cropLetterbox,
+                        cropLetterbox = effectiveCropLetterbox,
                         playbackError = playbackError,
                         onEnterFullscreen = { isFullscreen = true },
                         onOpenSettings = { showSettingsSheet = true },
@@ -544,7 +551,7 @@ fun AmbientSandboxScreen() {
                         videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
-                        cropLetterbox = ambientState.cropLetterbox,
+                        cropLetterbox = effectiveCropLetterbox,
                         playbackError = playbackError,
                         onEnterFullscreen = { isFullscreen = true },
                         onOpenSettings = { showSettingsSheet = true },

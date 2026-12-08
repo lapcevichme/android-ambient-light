@@ -228,4 +228,114 @@ class LetterboxDetectorTest {
         assertEquals(0f, afterJump.left, 0.001f)
         assertEquals(0f, afterJump.right, 0.001f)
     }
+
+    @Test
+    fun splitAxisDetectionAndReset_operatesIndependently() {
+        val detector = LetterboxDetector()
+        val bothBars = createFrame(barTop = 10, barBottom = 10, barLeft = 16, barRight = 16)
+
+        // 1. Only horizontal (letterbox) enabled: vertical bars must stay 0
+        var bounds = CropBounds()
+        for (i in 0 until 40) {
+            bounds = detector.detectPixels(
+                bothBars, width, height, i * 33L,
+                detectHorizontal = true,
+                detectVertical = false
+            )
+        }
+        assertEquals(10f / height, bounds.top, 0.025f)
+        assertEquals(10f / height, bounds.bottom, 0.025f)
+        assertEquals(0f, bounds.left, 0.001f)
+        assertEquals(0f, bounds.right, 0.001f)
+
+        // 2. Enable vertical (pillarbox) as well: both axes detected
+        detector.invalidateThrottle()
+        for (i in 0 until 40) {
+            bounds = detector.detectPixels(
+                bothBars, width, height, 2_000L + i * 33L,
+                detectHorizontal = true,
+                detectVertical = true
+            )
+        }
+        assertEquals(10f / height, bounds.top, 0.025f)
+        assertEquals(16f / width, bounds.left, 0.025f)
+
+        // 3. Reset vertical only: horizontal remains intact
+        detector.resetVertical()
+        assertEquals(0f, detector.targetCropBounds.left, 0.001f)
+        assertEquals(0f, detector.targetCropBounds.right, 0.001f)
+        assertEquals(10f / height, detector.targetCropBounds.top, 0.025f)
+
+        // 4. Reset horizontal: both cleared
+        detector.resetHorizontal()
+        assertEquals(0f, detector.targetCropBounds.top, 0.001f)
+        assertEquals(0f, detector.targetCropBounds.bottom, 0.001f)
+    }
+
+    @Test
+    fun enablingPillarboxAfterIdleThrottle_detectsImmediatelyAfterInvalidateThrottle() {
+        val detector = LetterboxDetector()
+        val letterboxOnly = createFrame(barTop = 10, barBottom = 10)
+
+        // Stabilize letterbox well past idle throttle window (~15 seconds)
+        var t = 0L
+        for (i in 0 until 60) {
+            t = i * 250L
+            detector.detectPixels(
+                letterboxOnly, width, height, t,
+                detectHorizontal = true,
+                detectVertical = false
+            )
+        }
+        assertTrue("Expected established letterbox", detector.targetCropBounds.top > 0.10f)
+        assertEquals(0f, detector.targetCropBounds.left, 0.001f)
+
+        // Enable pillarbox on the very next frame (33ms later, inside idle throttle window)
+        val pillarboxFrame = createFrame(barLeft = 16, barRight = 16)
+
+        // Without invalidateThrottle(), the frame is skipped by idle throttling
+        detector.detectPixels(
+            pillarboxFrame, width, height, t + 33L,
+            detectHorizontal = true,
+            detectVertical = true
+        )
+        assertEquals(0f, detector.targetCropBounds.left, 0.001f)
+
+        // After invalidateThrottle(), the next frame (33ms later) is analyzed immediately
+        detector.invalidateThrottle()
+        detector.detectPixels(
+            pillarboxFrame, width, height, t + 66L,
+            detectHorizontal = true,
+            detectVertical = true
+        )
+
+        assertEquals(16f / width, detector.targetCropBounds.left, 0.025f)
+        assertEquals(16f / width, detector.targetCropBounds.right, 0.025f)
+    }
+
+    @Test
+    fun smoothing_easesInWhenBarsGrowAndSnapsWhenBarsShrink() {
+        val detector = LetterboxDetector(smoothingSpeed = 0.25f)
+        val letterbox = createFrame(barTop = 10, barBottom = 10)
+
+        // 1. First frame with bars: target jumps to full bar, smoothed current eases in gradually
+        val first = detector.detectPixels(letterbox, width, height, nowMs = 0L)
+        assertTrue("Expected target top > 0.10", detector.targetCropBounds.top > 0.10f)
+        assertTrue("Expected smoothed top > 0", first.top > 0f)
+        assertTrue(
+            "Expected smoothed top (${first.top}) < target (${detector.targetCropBounds.top})",
+            first.top < detector.targetCropBounds.top
+        )
+
+        // 2. Converge fully
+        val settled = feedFrames(detector, letterbox, frames = 50, startTimeMs = 33L)
+        assertEquals(detector.targetCropBounds.top, settled.top, 0.001f)
+
+        // 3. Bars disappear: single frame snaps currentBounds immediately to 0 without lag
+        val fullFrame = createFrame(contentColor = argb(200, 180, 120))
+        val afterShrink = detector.detectPixels(fullFrame, width, height, nowMs = 5_000L)
+        assertEquals(0f, detector.targetCropBounds.top, 0.001f)
+        assertEquals(0f, afterShrink.top, 0.001f)
+        assertEquals(0f, afterShrink.bottom, 0.001f)
+    }
 }
