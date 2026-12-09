@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
+import com.lapcevichme.ambientlight.ambient.AmbientConfig
 import com.lapcevichme.ambientlight.player.InterceptingTextureView
 
 /**
@@ -72,109 +73,112 @@ class AmbientLightState(
     var maxFps by mutableIntStateOf(initialMaxFps)
     var directionalBlur by mutableStateOf(initialDirectionalBlur)
 
+    constructor(initialConfig: AmbientConfig) : this(
+        initialEnabled = initialConfig.isEnabled,
+        initialBlur = initialConfig.blur,
+        initialBrightness = initialConfig.brightness,
+        initialVibrance = initialConfig.vibrance,
+        initialSpreadLimit = initialConfig.spreadLimit,
+        initialEdgeSize = initialConfig.edgeSize,
+        initialFlickerReduction = initialConfig.flickerReduction,
+        initialContrast = initialConfig.contrast,
+        initialIsOledMode = initialConfig.isOledMode,
+        initialDetectLetterbox = initialConfig.detectLetterbox,
+        initialFadeStart = initialConfig.fadeStart,
+        initialFadeCurve = initialConfig.fadeCurve,
+        initialDirectionTop = initialConfig.directionTop,
+        initialDirectionBottom = initialConfig.directionBottom,
+        initialDirectionLeft = initialConfig.directionLeft,
+        initialDirectionRight = initialConfig.directionRight,
+        initialMaxFps = initialConfig.maxFps,
+        initialDetectPillarbox = initialConfig.detectPillarbox,
+        initialCropLetterbox = initialConfig.cropLetterbox,
+        initialDirectionalBlur = initialConfig.directionalBlur
+    )
+
+    /**
+     * Captures the current mutable state as an immutable [AmbientConfig] snapshot.
+     */
+    fun toConfig(): AmbientConfig = AmbientConfig(
+        isEnabled = isEnabled,
+        blur = blur,
+        brightness = brightness,
+        vibrance = vibrance,
+        contrast = contrast,
+        spreadLimit = spreadLimit,
+        edgeSize = edgeSize,
+        flickerReduction = flickerReduction,
+        isOledMode = isOledMode,
+        detectLetterbox = detectLetterbox,
+        detectPillarbox = detectPillarbox,
+        cropLetterbox = cropLetterbox,
+        fadeStart = fadeStart,
+        fadeCurve = fadeCurve,
+        directionTop = directionTop,
+        directionBottom = directionBottom,
+        directionLeft = directionLeft,
+        directionRight = directionRight,
+        maxFps = maxFps,
+        directionalBlur = directionalBlur
+    )
+
+    /**
+     * Applies all values from [config] into this state holder.
+     */
+    fun applyConfig(config: AmbientConfig) {
+        isEnabled = config.isEnabled
+        blur = config.blur
+        brightness = config.brightness
+        vibrance = config.vibrance
+        contrast = config.contrast
+        spreadLimit = config.spreadLimit
+        edgeSize = config.edgeSize
+        flickerReduction = config.flickerReduction
+        isOledMode = config.isOledMode
+        detectLetterbox = config.detectLetterbox
+        detectPillarbox = config.detectPillarbox
+        cropLetterbox = config.cropLetterbox
+        fadeStart = config.fadeStart
+        fadeCurve = config.fadeCurve
+        directionTop = config.directionTop
+        directionBottom = config.directionBottom
+        directionLeft = config.directionLeft
+        directionRight = config.directionRight
+        maxFps = config.maxFps
+        directionalBlur = config.directionalBlur
+    }
+
     /**
      * Resets all parameters to their optimal default settings.
      */
     fun resetToDefaults() {
-        isEnabled = true
-        blur = 30f
-        brightness = 1.0f
-        vibrance = 0.0f
-        spreadLimit = 0.40f
-        edgeSize = 0.12f
-        flickerReduction = 10
-        contrast = 1.0f
-        isOledMode = false
-        detectLetterbox = true
-        detectPillarbox = false
-        cropLetterbox = false
-        fadeStart = 0.15f
-        fadeCurve = 35f
-        directionTop = true
-        directionBottom = true
-        directionLeft = true
-        directionRight = true
-        maxFps = 30
-        directionalBlur = false
+        applyConfig(AmbientConfig.Default)
     }
 
     /**
      * Synchronizes this state's properties into the backing [AmbientBackdropView].
      */
     fun applyTo(backdropView: AmbientBackdropView) {
-        backdropView.isAmbientEnabled = isEnabled
-        backdropView.blur = blur
-        backdropView.brightness = brightness
-        backdropView.vibrance = vibrance
-        backdropView.spreadLimit = spreadLimit
-        backdropView.edgeSize = edgeSize
-        backdropView.flickerReduction = flickerReduction
-        backdropView.contrast = contrast
-        backdropView.isOledMode = isOledMode
-        backdropView.isLetterboxDetectionEnabled = detectLetterbox
-        backdropView.isPillarboxDetectionEnabled = detectPillarbox
-        backdropView.isLetterboxCropEnabled = cropLetterbox
-        backdropView.fadeStart = fadeStart
-        backdropView.fadeCurve = fadeCurve
-        backdropView.directionTop = directionTop
-        backdropView.directionBottom = directionBottom
-        backdropView.directionLeft = directionLeft
-        backdropView.directionRight = directionRight
-        backdropView.maxFps = maxFps
-        backdropView.isDirectionalBlurEnabled = directionalBlur
+        backdropView.applyConfig(toConfig())
     }
 
     companion object {
-        val Saver: Saver<AmbientLightState, List<Any>> = Saver(
-            save = { state ->
-                listOf(
-                    state.isEnabled,
-                    state.blur,
-                    state.brightness,
-                    state.vibrance,
-                    state.spreadLimit,
-                    state.edgeSize,
-                    state.flickerReduction,
-                    state.contrast,
-                    state.isOledMode,
-                    state.detectLetterbox,
-                    state.fadeStart,
-                    state.fadeCurve,
-                    state.directionTop,
-                    state.directionBottom,
-                    state.directionLeft,
-                    state.directionRight,
-                    state.maxFps,
-                    state.detectPillarbox,
-                    state.cropLetterbox,
-                    state.directionalBlur
-                )
-            },
-            restore = { list ->
-                AmbientLightState(
-                    initialEnabled = list[0] as Boolean,
-                    initialBlur = (list[1] as Number).toFloat(),
-                    initialBrightness = (list[2] as Number).toFloat(),
-                    initialVibrance = (list[3] as Number).toFloat(),
-                    initialSpreadLimit = (list[4] as Number).toFloat(),
-                    initialEdgeSize = (list[5] as Number).toFloat(),
-                    initialFlickerReduction = (list[6] as Number).toInt(),
-                    initialContrast = (list[7] as Number).toFloat(),
-                    initialIsOledMode = list[8] as Boolean,
-                    initialDetectLetterbox = list[9] as Boolean,
-                    initialFadeStart = (list[10] as Number).toFloat(),
-                    initialFadeCurve = (list[11] as Number).toFloat(),
-                    initialDirectionTop = list[12] as Boolean,
-                    initialDirectionBottom = list[13] as Boolean,
-                    initialDirectionLeft = list[14] as Boolean,
-                    initialDirectionRight = list[15] as Boolean,
-                    initialMaxFps = (list.getOrNull(16) as? Number)?.toInt() ?: 30,
-                    initialDetectPillarbox = (list.getOrNull(17) as? Boolean) ?: false,
-                    initialCropLetterbox = (list.getOrNull(18) as? Boolean) ?: false,
-                    initialDirectionalBlur = (list.getOrNull(19) as? Boolean) ?: false
-                )
-            }
+        val Saver: Saver<AmbientLightState, AmbientConfig> = Saver(
+            save = { it.toConfig() },
+            restore = { AmbientLightState(it) }
         )
+    }
+}
+
+/**
+ * Creates and remembers an [AmbientLightState] initialized from an [AmbientConfig].
+ */
+@Composable
+fun rememberAmbientLightState(
+    initialConfig: AmbientConfig
+): AmbientLightState {
+    return rememberSaveable(saver = AmbientLightState.Saver) {
+        AmbientLightState(initialConfig)
     }
 }
 

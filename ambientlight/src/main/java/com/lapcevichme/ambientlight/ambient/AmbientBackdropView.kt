@@ -742,30 +742,143 @@ class AmbientBackdropView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
+    /**
+     * Captures all current ambient lighting parameters as an immutable [AmbientConfig] snapshot.
+     */
+    fun toConfig(): AmbientConfig = AmbientConfig(
+        isEnabled = isAmbientEnabled,
+        blur = blur,
+        brightness = brightness,
+        vibrance = vibrance,
+        contrast = contrast,
+        spreadLimit = spreadLimit,
+        edgeSize = edgeSize,
+        flickerReduction = flickerReduction,
+        isOledMode = isOledMode,
+        detectLetterbox = isLetterboxDetectionEnabled,
+        detectPillarbox = isPillarboxDetectionEnabled,
+        cropLetterbox = isLetterboxCropEnabled,
+        fadeStart = fadeStart,
+        fadeCurve = fadeCurve,
+        directionTop = directionTop,
+        directionBottom = directionBottom,
+        directionLeft = directionLeft,
+        directionRight = directionRight,
+        maxFps = maxFps,
+        directionalBlur = isDirectionalBlurEnabled
+    )
+
+    /**
+     * Applies all parameters from [config] in a single batch with one invalidation pass.
+     */
+    @MainThread
+    fun applyConfig(config: AmbientConfig) {
+        if (config == toConfig()) return
+        val prevEnabled = isAmbientEnabled
+        val prevLetterbox = isLetterboxDetectionEnabled
+        val prevPillarbox = isPillarboxDetectionEnabled
+        val prevCrop = isLetterboxCropEnabled
+        val prevBlur = blur
+        val prevDirBlur = isDirectionalBlurEnabled
+        val prevSpread = spreadLimit
+        val prevEdge = edgeSize
+        val prevFadeStart = fadeStart
+        val prevFadeCurve = fadeCurve
+        val prevOled = isOledMode
+        val prevBrightness = brightness
+        val prevVibrance = vibrance
+        val prevContrast = contrast
+        val dirsChanged = directionTop != config.directionTop ||
+            directionBottom != config.directionBottom ||
+            directionLeft != config.directionLeft ||
+            directionRight != config.directionRight
+
+        writeConfigFields(config)
+
+        val barsDisabledHoriz = !isLetterboxDetectionEnabled && prevLetterbox
+        val barsDisabledVert = !isPillarboxDetectionEnabled && prevPillarbox
+        val barsEnabledNow = (isLetterboxDetectionEnabled && !prevLetterbox) ||
+            (isPillarboxDetectionEnabled && !prevPillarbox)
+        if (barsDisabledHoriz) letterboxDetector.resetHorizontal()
+        if (barsDisabledVert) letterboxDetector.resetVertical()
+        if (barsEnabledNow) letterboxDetector.invalidateThrottle()
+
+        val barOrEnableChanged = prevEnabled != isAmbientEnabled ||
+            prevLetterbox != isLetterboxDetectionEnabled ||
+            prevPillarbox != isPillarboxDetectionEnabled ||
+            prevCrop != isLetterboxCropEnabled
+        if (barOrEnableChanged) {
+            val effectiveFullCrop = isEffectiveFullCropEnabled()
+            val targetCrop = letterboxDetector.targetCropBounds
+            val activeCrop = if (effectiveFullCrop) targetCrop else letterboxDetector.currentCropBounds
+            ambientShader?.updateFullCrop(effectiveFullCrop)
+            ambientShader?.updateCrop(activeCrop)
+            fallbackRenderer.updateCrop(activeCrop)
+            captureController.syncPreDrawListener()
+            captureController.updateTargetCropAndClip(targetCrop)
+            if (isAmbientEnabled && (!prevEnabled || barsEnabledNow)) {
+                captureController.captureAttachedFrame()
+                captureController.startSurfaceCopyLoop(immediate = true)
+            } else if (!isAmbientEnabled) {
+                captureController.stopSurfaceCopyLoop()
+                captureController.clearVideoClipBounds()
+            }
+        }
+
+        val blurChanged = prevBlur != blur || prevDirBlur != isDirectionalBlurEnabled
+        if (blurChanged) {
+            ambientShader?.updateDirectionalBlur(directionalBlurStrength())
+            updateBlurEffect()
+        }
+        if (prevSpread != spreadLimit || dirsChanged) {
+            updateGlowBounds()
+        }
+        if (prevBrightness != brightness || prevVibrance != vibrance || prevContrast != contrast) {
+            updateFallbackColorMatrix()
+        }
+        val needsFallbackRefresh = prevEdge != edgeSize ||
+            prevFadeStart != fadeStart ||
+            prevFadeCurve != fadeCurve ||
+            prevOled != isOledMode ||
+            blurChanged ||
+            barOrEnableChanged
+        if (needsFallbackRefresh) {
+            refreshFallbackBuffer()
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private fun writeConfigFields(config: AmbientConfig) {
+        suppressUpdates = true
+        try {
+            isAmbientEnabled = config.isEnabled
+            blur = config.blur
+            brightness = config.brightness
+            vibrance = config.vibrance
+            contrast = config.contrast
+            spreadLimit = config.spreadLimit
+            edgeSize = config.edgeSize
+            flickerReduction = config.flickerReduction
+            isOledMode = config.isOledMode
+            isLetterboxDetectionEnabled = config.detectLetterbox
+            isPillarboxDetectionEnabled = config.detectPillarbox
+            isLetterboxCropEnabled = config.cropLetterbox
+            fadeStart = config.fadeStart
+            fadeCurve = config.fadeCurve
+            directionTop = config.directionTop
+            directionBottom = config.directionBottom
+            directionLeft = config.directionLeft
+            directionRight = config.directionRight
+            maxFps = config.maxFps
+            isDirectionalBlurEnabled = config.directionalBlur
+        } finally {
+            suppressUpdates = false
+        }
+    }
+
     override fun onSaveInstanceState(): Parcelable? {
         val superState = super.onSaveInstanceState() ?: return null
-        return SavedState(superState).also { state ->
-            state.isAmbientEnabled = isAmbientEnabled
-            state.blur = blur
-            state.brightness = brightness
-            state.vibrance = vibrance
-            state.contrast = contrast
-            state.spreadLimit = spreadLimit
-            state.edgeSize = edgeSize
-            state.flickerReduction = flickerReduction
-            state.isOledMode = isOledMode
-            state.isLetterboxDetectionEnabled = isLetterboxDetectionEnabled
-            state.isPillarboxDetectionEnabled = isPillarboxDetectionEnabled
-            state.isLetterboxCropEnabled = isLetterboxCropEnabled
-            state.fadeStart = fadeStart
-            state.fadeCurve = fadeCurve
-            state.directionTop = directionTop
-            state.directionBottom = directionBottom
-            state.directionLeft = directionLeft
-            state.directionRight = directionRight
-            state.maxFps = maxFps
-            state.isDirectionalBlurEnabled = isDirectionalBlurEnabled
-        }
+        return SavedState(superState, toConfig())
     }
 
     override fun onRestoreInstanceState(state: Parcelable?) {
@@ -774,31 +887,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             return
         }
         super.onRestoreInstanceState(state.superState)
-        suppressUpdates = true
-        try {
-            isAmbientEnabled = state.isAmbientEnabled
-            blur = state.blur
-            brightness = state.brightness
-            vibrance = state.vibrance
-            contrast = state.contrast
-            spreadLimit = state.spreadLimit
-            edgeSize = state.edgeSize
-            flickerReduction = state.flickerReduction
-            isOledMode = state.isOledMode
-            isLetterboxDetectionEnabled = state.isLetterboxDetectionEnabled
-            isPillarboxDetectionEnabled = state.isPillarboxDetectionEnabled
-            isLetterboxCropEnabled = state.isLetterboxCropEnabled
-            fadeStart = state.fadeStart
-            fadeCurve = state.fadeCurve
-            directionTop = state.directionTop
-            directionBottom = state.directionBottom
-            directionLeft = state.directionLeft
-            directionRight = state.directionRight
-            maxFps = state.maxFps
-            isDirectionalBlurEnabled = state.isDirectionalBlurEnabled
-        } finally {
-            suppressUpdates = false
-        }
+        writeConfigFields(state.config)
         if (!isLetterboxDetectionEnabled) {
             letterboxDetector.resetHorizontal()
         }
@@ -884,74 +973,19 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private class SavedState : BaseSavedState {
-        var isAmbientEnabled: Boolean = true
-        var blur: Float = 30f
-        var brightness: Float = 1.0f
-        var vibrance: Float = 0.0f
-        var contrast: Float = 1.0f
-        var spreadLimit: Float = 0.40f
-        var edgeSize: Float = 0.12f
-        var flickerReduction: Int = 10
-        var isOledMode: Boolean = false
-        var isLetterboxDetectionEnabled: Boolean = true
-        var isPillarboxDetectionEnabled: Boolean = false
-        var isLetterboxCropEnabled: Boolean = false
-        var fadeStart: Float = 0.15f
-        var fadeCurve: Float = 35f
-        var directionTop: Boolean = true
-        var directionBottom: Boolean = true
-        var directionLeft: Boolean = true
-        var directionRight: Boolean = true
-        var maxFps: Int = 30
-        var isDirectionalBlurEnabled: Boolean = false
+        val config: AmbientConfig
 
-        constructor(superState: Parcelable) : super(superState)
+        constructor(superState: Parcelable, config: AmbientConfig) : super(superState) {
+            this.config = config
+        }
 
         private constructor(parcel: Parcel) : super(parcel) {
-            isAmbientEnabled = parcel.readByte() != 0.toByte()
-            blur = parcel.readFloat()
-            brightness = parcel.readFloat()
-            vibrance = parcel.readFloat()
-            contrast = parcel.readFloat()
-            spreadLimit = parcel.readFloat()
-            edgeSize = parcel.readFloat()
-            flickerReduction = parcel.readInt()
-            isOledMode = parcel.readByte() != 0.toByte()
-            isLetterboxDetectionEnabled = parcel.readByte() != 0.toByte()
-            fadeStart = parcel.readFloat()
-            fadeCurve = parcel.readFloat()
-            directionTop = parcel.readByte() != 0.toByte()
-            directionBottom = parcel.readByte() != 0.toByte()
-            directionLeft = parcel.readByte() != 0.toByte()
-            directionRight = parcel.readByte() != 0.toByte()
-            maxFps = parcel.readInt()
-            isPillarboxDetectionEnabled = parcel.readByte() != 0.toByte()
-            isLetterboxCropEnabled = parcel.readByte() != 0.toByte()
-            isDirectionalBlurEnabled = parcel.readByte() != 0.toByte()
+            config = AmbientConfig.CREATOR.createFromParcel(parcel)
         }
 
         override fun writeToParcel(out: Parcel, flags: Int) {
             super.writeToParcel(out, flags)
-            out.writeByte(if (isAmbientEnabled) 1 else 0)
-            out.writeFloat(blur)
-            out.writeFloat(brightness)
-            out.writeFloat(vibrance)
-            out.writeFloat(contrast)
-            out.writeFloat(spreadLimit)
-            out.writeFloat(edgeSize)
-            out.writeInt(flickerReduction)
-            out.writeByte(if (isOledMode) 1 else 0)
-            out.writeByte(if (isLetterboxDetectionEnabled) 1 else 0)
-            out.writeFloat(fadeStart)
-            out.writeFloat(fadeCurve)
-            out.writeByte(if (directionTop) 1 else 0)
-            out.writeByte(if (directionBottom) 1 else 0)
-            out.writeByte(if (directionLeft) 1 else 0)
-            out.writeByte(if (directionRight) 1 else 0)
-            out.writeInt(maxFps)
-            out.writeByte(if (isPillarboxDetectionEnabled) 1 else 0)
-            out.writeByte(if (isLetterboxCropEnabled) 1 else 0)
-            out.writeByte(if (isDirectionalBlurEnabled) 1 else 0)
+            config.writeToParcel(out, flags)
         }
 
         companion object {

@@ -8,6 +8,9 @@
 -keepclassmembers class com.lapcevichme.ambientlight.ambient.AmbientBackdropView$SavedState {
     public static final android.os.Parcelable$Creator CREATOR;
 }
+-keepclassmembers class com.lapcevichme.ambientlight.ambient.AmbientConfig {
+    public static final android.os.Parcelable$Creator CREATOR;
+}
 -keepclassmembers class com.lapcevichme.ambientlight.player.InterceptingTextureView {
     public <init>(android.content.Context);
     public <init>(android.content.Context, android.util.AttributeSet);

@@ -75,45 +75,9 @@ fun AmbientSettingsBottomSheet(
     colors: AmbientSheetColors = AmbientSheetColors.Default
 ) {
     AmbientSettingsBottomSheet(
+        config = state.toConfig(),
+        onConfigChange = { state.applyConfig(it) },
         onDismissRequest = onDismissRequest,
-        isEnabled = state.isEnabled,
-        onEnabledChange = { state.isEnabled = it },
-        blur = state.blur,
-        onBlurChange = { state.blur = it },
-        brightness = state.brightness,
-        onBrightnessChange = { state.brightness = it },
-        vibrance = state.vibrance,
-        onVibranceChange = { state.vibrance = it },
-        spreadLimit = state.spreadLimit,
-        onSpreadLimitChange = { state.spreadLimit = it },
-        edgeSize = state.edgeSize,
-        onEdgeSizeChange = { state.edgeSize = it },
-        flickerReduction = state.flickerReduction,
-        onFlickerReductionChange = { state.flickerReduction = it },
-        contrast = state.contrast,
-        onContrastChange = { state.contrast = it },
-        directionTop = state.directionTop,
-        onDirectionTopChange = { state.directionTop = it },
-        directionBottom = state.directionBottom,
-        onDirectionBottomChange = { state.directionBottom = it },
-        directionLeft = state.directionLeft,
-        onDirectionLeftChange = { state.directionLeft = it },
-        directionRight = state.directionRight,
-        onDirectionRightChange = { state.directionRight = it },
-        detectLetterbox = state.detectLetterbox,
-        onDetectLetterboxChange = { state.detectLetterbox = it },
-        detectPillarbox = state.detectPillarbox,
-        onDetectPillarboxChange = { state.detectPillarbox = it },
-        cropLetterbox = state.cropLetterbox,
-        onCropLetterboxChange = { state.cropLetterbox = it },
-        fadeStart = state.fadeStart,
-        onFadeStartChange = { state.fadeStart = it },
-        fadeCurve = state.fadeCurve,
-        onFadeCurveChange = { state.fadeCurve = it },
-        oledMode = state.isOledMode,
-        onOledModeChange = { state.isOledMode = it },
-        directionalBlur = state.directionalBlur,
-        onDirectionalBlurChange = { state.directionalBlur = it },
         onResetDefaults = { state.resetToDefaults() },
         modifier = modifier,
         colors = colors
@@ -121,9 +85,60 @@ fun AmbientSettingsBottomSheet(
 }
 
 /**
+ * Reusable Bottom Sheet component for ambient light configuration driven by an immutable
+ * [AmbientConfig] (ideal for ViewModel / MVI / `StateFlow` architectures).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AmbientSettingsBottomSheet(
+    config: AmbientConfig,
+    onConfigChange: (AmbientConfig) -> Unit,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    colors: AmbientSheetColors = AmbientSheetColors.Default,
+    onResetDefaults: (() -> Unit)? = { onConfigChange(AmbientConfig.Default) }
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor = colors.containerColor,
+        contentColor = colors.contentColor,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = colors.secondaryContentColor.copy(alpha = 0.45f)
+            )
+        },
+        modifier = modifier
+    ) {
+        AmbientSettingsContent(
+            config = config,
+            onConfigChange = onConfigChange,
+            colors = colors,
+            onClose = {
+                coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
+                    if (!sheetState.isVisible) {
+                        onDismissRequest()
+                    }
+                }
+            },
+            onResetDefaults = onResetDefaults,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        )
+    }
+}
+
+/**
  * Reusable Bottom Sheet component for ambient light configuration.
  * Designed to be easily integrated into video players and extensions.
  */
+@Deprecated(
+    message = "Use the AmbientConfig or AmbientLightState overload instead."
+)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AmbientSettingsBottomSheet(
@@ -188,7 +203,7 @@ fun AmbientSettingsBottomSheet(
         },
         modifier = modifier
     ) {
-        AmbientSettingsContent(
+        AmbientSettingsContentInternal(
             isEnabled = isEnabled,
             onEnabledChange = onEnabledChange,
             blur = blur,
@@ -242,11 +257,165 @@ fun AmbientSettingsBottomSheet(
 }
 
 /**
- * Embeddable settings content Composable. Can be hosted inside a BottomSheet,
- * Dialog, or a standalone Settings screen.
+ * Embeddable settings content Composable driven by an immutable [AmbientConfig].
+ * Can be hosted inside a BottomSheet, Dialog, or a standalone Settings screen.
  */
 @Composable
 fun AmbientSettingsContent(
+    config: AmbientConfig,
+    onConfigChange: (AmbientConfig) -> Unit,
+    modifier: Modifier = Modifier,
+    colors: AmbientSheetColors = AmbientSheetColors.Default,
+    onClose: (() -> Unit)? = null,
+    onResetDefaults: (() -> Unit)? = { onConfigChange(AmbientConfig.Default) }
+) {
+    AmbientSettingsContentInternal(
+        isEnabled = config.isEnabled,
+        onEnabledChange = { onConfigChange(config.copy(isEnabled = it)) },
+        blur = config.blur,
+        onBlurChange = { onConfigChange(config.copy(blur = it)) },
+        brightness = config.brightness,
+        onBrightnessChange = { onConfigChange(config.copy(brightness = it)) },
+        vibrance = config.vibrance,
+        onVibranceChange = { onConfigChange(config.copy(vibrance = it)) },
+        spreadLimit = config.spreadLimit,
+        onSpreadLimitChange = { onConfigChange(config.copy(spreadLimit = it)) },
+        edgeSize = config.edgeSize,
+        onEdgeSizeChange = { onConfigChange(config.copy(edgeSize = it)) },
+        flickerReduction = config.flickerReduction,
+        onFlickerReductionChange = { onConfigChange(config.copy(flickerReduction = it)) },
+        contrast = config.contrast,
+        onContrastChange = { onConfigChange(config.copy(contrast = it)) },
+        directionTop = config.directionTop,
+        onDirectionTopChange = { onConfigChange(config.copy(directionTop = it)) },
+        directionBottom = config.directionBottom,
+        onDirectionBottomChange = { onConfigChange(config.copy(directionBottom = it)) },
+        directionLeft = config.directionLeft,
+        onDirectionLeftChange = { onConfigChange(config.copy(directionLeft = it)) },
+        directionRight = config.directionRight,
+        onDirectionRightChange = { onConfigChange(config.copy(directionRight = it)) },
+        detectLetterbox = config.detectLetterbox,
+        onDetectLetterboxChange = { onConfigChange(config.copy(detectLetterbox = it)) },
+        detectPillarbox = config.detectPillarbox,
+        onDetectPillarboxChange = { onConfigChange(config.copy(detectPillarbox = it)) },
+        cropLetterbox = config.cropLetterbox,
+        onCropLetterboxChange = { onConfigChange(config.copy(cropLetterbox = it)) },
+        fadeStart = config.fadeStart,
+        onFadeStartChange = { onConfigChange(config.copy(fadeStart = it)) },
+        fadeCurve = config.fadeCurve,
+        onFadeCurveChange = { onConfigChange(config.copy(fadeCurve = it)) },
+        oledMode = config.isOledMode,
+        onOledModeChange = { onConfigChange(config.copy(isOledMode = it)) },
+        directionalBlur = config.directionalBlur,
+        onDirectionalBlurChange = { onConfigChange(config.copy(directionalBlur = it)) },
+        colors = colors,
+        onClose = onClose,
+        onResetDefaults = onResetDefaults,
+        modifier = modifier
+    )
+}
+
+/**
+ * Embeddable settings content Composable. Can be hosted inside a BottomSheet,
+ * Dialog, or a standalone Settings screen.
+ */
+@Deprecated(
+    message = "Use the AmbientConfig overload instead."
+)
+@Composable
+fun AmbientSettingsContent(
+    isEnabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    blur: Float,
+    onBlurChange: (Float) -> Unit,
+    brightness: Float,
+    onBrightnessChange: (Float) -> Unit,
+    vibrance: Float,
+    onVibranceChange: (Float) -> Unit,
+    spreadLimit: Float,
+    onSpreadLimitChange: (Float) -> Unit,
+    edgeSize: Float,
+    onEdgeSizeChange: (Float) -> Unit,
+    flickerReduction: Int,
+    onFlickerReductionChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    colors: AmbientSheetColors = AmbientSheetColors.Default,
+    // Advanced Wessel Kroos parameters
+    contrast: Float = 1.0f,
+    onContrastChange: (Float) -> Unit = {},
+    directionTop: Boolean = true,
+    onDirectionTopChange: (Boolean) -> Unit = {},
+    directionBottom: Boolean = true,
+    onDirectionBottomChange: (Boolean) -> Unit = {},
+    directionLeft: Boolean = true,
+    onDirectionLeftChange: (Boolean) -> Unit = {},
+    directionRight: Boolean = true,
+    onDirectionRightChange: (Boolean) -> Unit = {},
+    detectLetterbox: Boolean = true,
+    onDetectLetterboxChange: (Boolean) -> Unit = {},
+    fadeStart: Float = 0.15f,
+    onFadeStartChange: (Float) -> Unit = {},
+    fadeCurve: Float = 35f,
+    onFadeCurveChange: (Float) -> Unit = {},
+    oledMode: Boolean = false,
+    onOledModeChange: (Boolean) -> Unit = {},
+    onClose: (() -> Unit)? = null,
+    onResetDefaults: (() -> Unit)? = null,
+    detectPillarbox: Boolean = false,
+    onDetectPillarboxChange: (Boolean) -> Unit = {},
+    cropLetterbox: Boolean = false,
+    onCropLetterboxChange: (Boolean) -> Unit = {},
+    directionalBlur: Boolean = false,
+    onDirectionalBlurChange: (Boolean) -> Unit = {}
+) {
+    AmbientSettingsContentInternal(
+        isEnabled = isEnabled,
+        onEnabledChange = onEnabledChange,
+        blur = blur,
+        onBlurChange = onBlurChange,
+        brightness = brightness,
+        onBrightnessChange = onBrightnessChange,
+        vibrance = vibrance,
+        onVibranceChange = onVibranceChange,
+        spreadLimit = spreadLimit,
+        onSpreadLimitChange = onSpreadLimitChange,
+        edgeSize = edgeSize,
+        onEdgeSizeChange = onEdgeSizeChange,
+        flickerReduction = flickerReduction,
+        onFlickerReductionChange = onFlickerReductionChange,
+        modifier = modifier,
+        colors = colors,
+        contrast = contrast,
+        onContrastChange = onContrastChange,
+        directionTop = directionTop,
+        onDirectionTopChange = onDirectionTopChange,
+        directionBottom = directionBottom,
+        onDirectionBottomChange = onDirectionBottomChange,
+        directionLeft = directionLeft,
+        onDirectionLeftChange = onDirectionLeftChange,
+        directionRight = directionRight,
+        onDirectionRightChange = onDirectionRightChange,
+        detectLetterbox = detectLetterbox,
+        onDetectLetterboxChange = onDetectLetterboxChange,
+        fadeStart = fadeStart,
+        onFadeStartChange = onFadeStartChange,
+        fadeCurve = fadeCurve,
+        onFadeCurveChange = onFadeCurveChange,
+        oledMode = oledMode,
+        onOledModeChange = onOledModeChange,
+        onClose = onClose,
+        onResetDefaults = onResetDefaults,
+        detectPillarbox = detectPillarbox,
+        onDetectPillarboxChange = onDetectPillarboxChange,
+        cropLetterbox = cropLetterbox,
+        onCropLetterboxChange = onCropLetterboxChange,
+        directionalBlur = directionalBlur,
+        onDirectionalBlurChange = onDirectionalBlurChange
+    )
+}
+
+@Composable
+private fun AmbientSettingsContentInternal(
     isEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     blur: Float,
