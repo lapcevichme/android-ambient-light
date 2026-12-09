@@ -21,40 +21,37 @@ class InterceptingTextureView @JvmOverloads constructor(
     private var exoListener: SurfaceTextureListener? = null
     var onFrameUpdatedListener: ((TextureView) -> Unit)? = null
 
+    private val wrapper = object : SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+            exoListener?.onSurfaceTextureAvailable(surface, width, height)
+        }
+
+        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+            exoListener?.onSurfaceTextureSizeChanged(surface, width, height)
+        }
+
+        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+            return exoListener?.onSurfaceTextureDestroyed(surface) ?: true
+        }
+
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+            exoListener?.onSurfaceTextureUpdated(surface)
+            onFrameUpdatedListener?.invoke(this@InterceptingTextureView)
+        }
+    }
+
     init {
-        // Initialize with default wrapper
-        super.setSurfaceTextureListener(createWrapper(null))
+        super.setSurfaceTextureListener(wrapper)
     }
 
     override fun setSurfaceTextureListener(listener: SurfaceTextureListener?) {
         // HACK: ExoPlayer calls setSurfaceTextureListener() on attach, which normally
         // wipes out external listeners. We intercept it and forward lifecycle events.
         exoListener = listener
-        super.setSurfaceTextureListener(createWrapper(listener))
+        super.setSurfaceTextureListener(wrapper)
     }
 
     override fun getSurfaceTextureListener(): SurfaceTextureListener? {
         return exoListener
-    }
-
-    private fun createWrapper(delegate: SurfaceTextureListener?): SurfaceTextureListener {
-        return object : SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                delegate?.onSurfaceTextureAvailable(surface, width, height)
-            }
-
-            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-                delegate?.onSurfaceTextureSizeChanged(surface, width, height)
-            }
-
-            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                return delegate?.onSurfaceTextureDestroyed(surface) ?: true
-            }
-
-            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-                delegate?.onSurfaceTextureUpdated(surface)
-                onFrameUpdatedListener?.invoke(this@InterceptingTextureView)
-            }
-        }
     }
 }

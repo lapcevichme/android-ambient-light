@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /**
  * Tracks a temporally smoothed dominant/average RGB color of the active (cropped) video area
- * for UI elevation shadow tints and fallback OLED alpha suppression.
+ * for UI elevation shadow tints.
  *
  * Uses pure ARGB integer bit-packing (no `android.graphics.Color` dependency) so it runs in
  * plain JVM unit tests as well as on Android.
@@ -95,17 +95,6 @@ internal class DominantColorTracker {
         }
     }
 
-    /**
-     * Computes the fallback OLED paint alpha (`0..255`) from the current smoothed average color.
-     */
-    fun computeOledAlpha(isOledMode: Boolean): Int {
-        if (!isOledMode) return 255
-        val v = maxOf(lastAvgR, maxOf(lastAvgG, lastAvgB)) / 255f
-        val t = ((v - OLED_BLACK_LOW) / (OLED_BLACK_HIGH - OLED_BLACK_LOW)).coerceIn(0f, 1f)
-        val factor = t * t * (3f - 2f * t)
-        return (255f * factor + 0.5f).toInt().coerceIn(0, 255)
-    }
-
     fun reset() {
         hasComputedAverage = false
         reportedColor = TRANSPARENT
@@ -115,7 +104,5 @@ internal class DominantColorTracker {
         const val TRANSPARENT = 0
         const val SMOOTH_FACTOR = 0.2f
         const val REPORT_DRIFT_THRESHOLD = 2
-        const val OLED_BLACK_LOW = 0.055f
-        const val OLED_BLACK_HIGH = 0.11f
     }
 }

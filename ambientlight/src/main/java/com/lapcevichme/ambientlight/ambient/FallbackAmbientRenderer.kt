@@ -32,6 +32,7 @@ internal class FallbackAmbientRenderer(
         var directionalBlurStrength: Float = 0f,
         var isDirectionalBlurEnabled: Boolean = false,
         var isFullCropEnabled: Boolean = false,
+        var isOledMode: Boolean = false,
         var directionTop: Boolean = true,
         var directionRight: Boolean = true,
         var directionBottom: Boolean = true,
@@ -49,6 +50,8 @@ internal class FallbackAmbientRenderer(
     private var colorMatrixDirty = false
     private val pixels by lazy { IntArray(bufferWidth * bufferHeight) }
     private val blurTemp by lazy { IntArray(bufferWidth * bufferHeight) }
+    private val fadeLut = FloatArray(FADE_LUT_SIZE + 1)
+    private var lastFadeCurve = Float.NaN
     var lastCrop: CropBounds = CropBounds()
         private set
 
@@ -69,10 +72,6 @@ internal class FallbackAmbientRenderer(
         if (markDirty) {
             bufferDirty = true
         }
-    }
-
-    fun setAlpha(alpha: Int) {
-        paint.alpha = alpha.coerceIn(0, 255)
     }
 
     fun reset() {
@@ -185,6 +184,8 @@ internal class FallbackAmbientRenderer(
         val pRight = if (hasVideoPosition) playerRight else glowBounds.right
         val pBottom = if (hasVideoPosition) playerBottom else glowBounds.bottom
 
+        updateFadeLut(params.fadeCurve)
+
         renderPixels(
             outPixels = pixels,
             tempPixels = blurTemp,
@@ -203,7 +204,8 @@ internal class FallbackAmbientRenderer(
             playerBottom = pBottom,
             crop = lastCrop,
             params = params,
-            hasRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            hasRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            fadeLut = fadeLut
         )
 
         val buffer = buffers[bufferIndex] ?: createBitmap(bufferWidth, bufferHeight).also {
@@ -214,7 +216,21 @@ internal class FallbackAmbientRenderer(
         displayBuffer = buffer
     }
 
+    private fun updateFadeLut(fadeCurve: Float) {
+        val safeCurve = if (fadeCurve.isFinite()) fadeCurve.coerceAtLeast(1f) else 35f
+        if (safeCurve == lastFadeCurve) return
+        lastFadeCurve = safeCurve
+        val easing = 16.0 / (safeCurve * 0.64)
+        for (i in 0..FADE_LUT_SIZE) {
+            val progress = i.toDouble() / FADE_LUT_SIZE
+            fadeLut[i] = (1.0 - progress.pow(easing)).toFloat().coerceIn(0f, 1f)
+        }
+    }
+
     internal companion object {
+        private const val FADE_LUT_SIZE = 128
+        private const val OLED_BLACK_LOW = 0.055f
+        private const val OLED_BLACK_HIGH = 0.11f
 
         fun computeBlurPasses(
             blur: Float,
@@ -251,7 +267,8 @@ internal class FallbackAmbientRenderer(
             playerBottom: Float,
             crop: CropBounds,
             params: RenderParams,
-            hasRenderEffectBlur: Boolean
+            hasRenderEffectBlur: Boolean,
+            fadeLut: FloatArray? = null
         ) {
             val playerWidth = playerRight - playerLeft
             val playerHeight = playerBottom - playerTop
@@ -263,6 +280,7 @@ internal class FallbackAmbientRenderer(
             val maxDistPx = (params.spreadLimit.coerceAtLeast(0.01f) * 2.2f * playerHalfW).coerceAtLeast(1f)
             val stepPx = (params.edgeSize * maxOf(playerHalfW, playerHalfH)).coerceAtLeast(1f)
             val dirBlurStrength = params.directionalBlurStrength
+            val oledMode = params.isOledMode
 
             for (by in 0 until bh) {
                 val fy = dstTop + (by + 0.5f) / bh * dstHeight
@@ -284,7 +302,8 @@ internal class FallbackAmbientRenderer(
                             framePixels, fw, fh, fx, fy,
                             playerLeft, playerTop, playerWidth, playerHeight,
                             crop.left, crop.top, crop.right, crop.bottom,
-                            stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength
+                            stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength,
+                            oledMode, fadeLut
                         )
                     } else {
                         // Letterbox crop only applies to the glow above/below, pillarbox crop to the glow at the
@@ -299,26 +318,30 @@ internal class FallbackAmbientRenderer(
                                 framePixels, fw, fh, fx, fy,
                                 playerLeft, playerTop, playerWidth, playerHeight,
                                 crop.left, 0f, crop.right, 0f,
-                                stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength
+                                stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength,
+                                oledMode, fadeLut
                             )
                             t >= 1f -> projectFallback(
                                 framePixels, fw, fh, fx, fy,
                                 playerLeft, playerTop, playerWidth, playerHeight,
                                 0f, crop.top, 0f, crop.bottom,
-                                stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength
+                                stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength,
+                                oledMode, fadeLut
                             )
                             else -> {
                                 val vertical = projectFallback(
                                     framePixels, fw, fh, fx, fy,
                                     playerLeft, playerTop, playerWidth, playerHeight,
                                     0f, crop.top, 0f, crop.bottom,
-                                    stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength
+                                    stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength,
+                                    oledMode, fadeLut
                                 )
                                 val horizontal = projectFallback(
                                     framePixels, fw, fh, fx, fy,
                                     playerLeft, playerTop, playerWidth, playerHeight,
                                     crop.left, 0f, crop.right, 0f,
-                                    stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength
+                                    stepPx, maxDistPx, params.fadeStart, params.fadeCurve, dirBlurStrength,
+                                    oledMode, fadeLut
                                 )
                                 lerpArgb(horizontal, vertical, t * t * (3f - 2f * t))
                             }
@@ -356,7 +379,9 @@ internal class FallbackAmbientRenderer(
             maxDistPx: Float,
             fadeStart: Float,
             fadeCurve: Float,
-            dirBlurStrength: Float
+            dirBlurStrength: Float,
+            isOledMode: Boolean = false,
+            fadeLut: FloatArray? = null
         ): Int {
             val halfW = ((1f - cropL - cropR) * playerWidth * 0.5f).coerceAtLeast(0.5f)
             val halfH = ((1f - cropT - cropB) * playerHeight * 0.5f).coerceAtLeast(0.5f)
@@ -373,9 +398,16 @@ internal class FallbackAmbientRenderer(
                 val dist = sqrt(dx * dx + dy * dy) / maxDistPx
                 if (dist >= 1f) return 0
                 if (dist > fadeStart) {
-                    val easing = 16f / (fadeCurve.coerceAtLeast(1f) * 0.64f)
                     val fadeProgress = ((dist - fadeStart) / (1f - fadeStart).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
-                    alpha = 1f - fadeProgress.toDouble().pow(easing.toDouble()).toFloat()
+                    alpha = if (fadeLut != null && fadeLut.size > FADE_LUT_SIZE) {
+                        val scaled = fadeProgress * FADE_LUT_SIZE
+                        val i0 = scaled.toInt().coerceIn(0, FADE_LUT_SIZE - 1)
+                        val frac = scaled - i0
+                        fadeLut[i0] + (fadeLut[i0 + 1] - fadeLut[i0]) * frac
+                    } else {
+                        val easing = 16f / (fadeCurve.coerceAtLeast(1f) * 0.64f)
+                        1f - fadeProgress.toDouble().pow(easing.toDouble()).toFloat()
+                    }
                 }
 
                 if (dirBlurStrength > 0.001f) {
@@ -404,6 +436,10 @@ internal class FallbackAmbientRenderer(
                     val r = (sumR / taps).coerceIn(0, 255)
                     val g = (sumG / taps).coerceIn(0, 255)
                     val b = (sumB / taps).coerceIn(0, 255)
+                    if (isOledMode) {
+                        alpha *= oledSuppressionFactor(r, g, b)
+                        if (alpha <= 0f) return 0
+                    }
                     val a = (alpha * 255f + 0.5f).toInt().coerceIn(0, 255)
                     return (a shl 24) or (r shl 16) or (g shl 8) or b
                 }
@@ -417,8 +453,22 @@ internal class FallbackAmbientRenderer(
             val v = cropT + (qy.coerceIn(-1f, 1f) * 0.5f + 0.5f) * (1f - cropT - cropB)
             val x = (u * fw).toInt().coerceIn(0, fw - 1)
             val y = (v * fh).toInt().coerceIn(0, fh - 1)
-            return (framePixels[y * fw + x] and 0x00FFFFFF) or
+            val sampled = framePixels[y * fw + x]
+            if (isOledMode) {
+                val r = (sampled ushr 16) and 0xFF
+                val g = (sampled ushr 8) and 0xFF
+                val b = sampled and 0xFF
+                alpha *= oledSuppressionFactor(r, g, b)
+                if (alpha <= 0f) return 0
+            }
+            return (sampled and 0x00FFFFFF) or
                 (((alpha * 255f + 0.5f).toInt().coerceIn(0, 255)) shl 24)
+        }
+
+        private fun oledSuppressionFactor(r: Int, g: Int, b: Int): Float {
+            val v = maxOf(r, maxOf(g, b)) / 255f
+            val t = ((v - OLED_BLACK_LOW) / (OLED_BLACK_HIGH - OLED_BLACK_LOW)).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
         }
 
         fun lerpArgb(a: Int, b: Int, t: Float): Int {

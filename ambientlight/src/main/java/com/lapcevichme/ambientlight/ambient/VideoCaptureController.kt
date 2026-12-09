@@ -30,7 +30,8 @@ internal class VideoCaptureController(
     private val isBarDetectionSettled: () -> Boolean,
     private val maxFpsProvider: () -> Int,
     private val onVideoPositionChanged: (Float, Float, Float, Float) -> Unit,
-    private val onFrameCaptured: (Bitmap) -> Unit
+    private val onFrameCaptured: (Bitmap) -> Unit,
+    private val onPixelsCaptured: (IntArray, Int, Int) -> Unit
 ) {
 
     private var attachedVideoViewRef: WeakReference<View>? = null
@@ -51,6 +52,9 @@ internal class VideoCaptureController(
     private val videoClipRect = Rect()
     private val clipCoordsScratch = IntArray(4)
     private var hasAppliedVideoClip = false
+    private var lastClippedWidth = -1
+    private var lastClippedHeight = -1
+    private var lastClippedCrop: CropBounds? = null
     var lastAppliedTargetCrop: CropBounds = CropBounds()
         private set
 
@@ -59,6 +63,7 @@ internal class VideoCaptureController(
     private var pixelCopyThread: HandlerThread? = null
     private var pixelCopyHandler: Handler? = null
     private val surfaceCopyBuffers = arrayOfNulls<Bitmap>(2)
+    private val surfaceCopyPixelBuffers = arrayOfNulls<IntArray>(2)
     private var surfaceCopyBufferIndex = 0
     private var surfaceCopyInFlight = false
     private var surfaceCopyInFlightSessionId = -1
@@ -145,6 +150,8 @@ internal class VideoCaptureController(
         attachedFrameBuffer = null
         surfaceCopyBuffers[0] = null
         surfaceCopyBuffers[1] = null
+        surfaceCopyPixelBuffers[0] = null
+        surfaceCopyPixelBuffers[1] = null
     }
 
     fun onVisibilityChanged(isVisible: Boolean) {
@@ -180,6 +187,10 @@ internal class VideoCaptureController(
         val w = videoView.width
         val h = videoView.height
         if (w <= 0 || h <= 0) return
+        if (w == lastClippedWidth && h == lastClippedHeight && crop == lastClippedCrop) return
+        lastClippedWidth = w
+        lastClippedHeight = h
+        lastClippedCrop = crop
 
         val hasClip = computeClipBoundsRect(
             crop = crop,
@@ -190,6 +201,9 @@ internal class VideoCaptureController(
         )
         if (!hasClip) {
             clearVideoClipBounds()
+            lastClippedWidth = w
+            lastClippedHeight = h
+            lastClippedCrop = crop
             return
         }
 
@@ -208,6 +222,9 @@ internal class VideoCaptureController(
     }
 
     fun clearVideoClipBounds() {
+        lastClippedWidth = -1
+        lastClippedHeight = -1
+        lastClippedCrop = null
         if (!hasAppliedVideoClip) return
         attachedVideoViewRef?.get()?.clipBounds = null
         hasAppliedVideoClip = false
@@ -295,6 +312,8 @@ internal class VideoCaptureController(
         attachedFrameBuffer = null
         surfaceCopyBuffers[0] = null
         surfaceCopyBuffers[1] = null
+        surfaceCopyPixelBuffers[0] = null
+        surfaceCopyPixelBuffers[1] = null
         resetSurfaceIdleState()
         pendingOverwriteExisting = false
         lastCapturedFrameTimeNs = 0L
@@ -428,10 +447,18 @@ internal class VideoCaptureController(
 
         val bufIdx = surfaceCopyBufferIndex
         surfaceCopyBufferIndex = bufIdx xor 1
+        val w = attachedDownsampleWidth
+        val h = attachedDownsampleHeight
         val buffer = surfaceCopyBuffers[bufIdx]?.takeIf {
-            it.width == attachedDownsampleWidth && it.height == attachedDownsampleHeight
-        } ?: createBitmap(attachedDownsampleWidth, attachedDownsampleHeight).also {
+            it.width == w && it.height == h
+        } ?: createBitmap(w, h).also {
             surfaceCopyBuffers[bufIdx] = it
+        }
+        val pixelCount = w * h
+        val pixels = surfaceCopyPixelBuffers[bufIdx]?.takeIf {
+            it.size == pixelCount
+        } ?: IntArray(pixelCount).also {
+            surfaceCopyPixelBuffers[bufIdx] = it
         }
 
         val session = surfaceCopySessionId
@@ -444,7 +471,8 @@ internal class VideoCaptureController(
                 buffer,
                 { copyResult ->
                     val frameHash = if (copyResult == PixelCopy.SUCCESS) {
-                        computeSurfaceFrameHash(buffer)
+                        buffer.getPixels(pixels, 0, w, 0, 0, w, h)
+                        computeSurfaceFrameHash(pixels, w, h)
                     } else {
                         0L
                     }
@@ -474,7 +502,7 @@ internal class VideoCaptureController(
                             if (isIdle) {
                                 scheduleNextSurfaceCopy(SURFACE_IDLE_INTERVAL_MS)
                             } else {
-                                onFrameCaptured(buffer)
+                                onPixelsCaptured(pixels, w, h)
                                 val fps = maxFpsProvider()
                                 val effectiveFps = if (fps > 0) fps else DEFAULT_SURFACE_COPY_FPS
                                 val intervalMs = (1000L / effectiveFps).coerceAtLeast(1L)
@@ -598,30 +626,8 @@ internal class VideoCaptureController(
         }
 
         /**
-         * Zero-allocation 64-bit FNV-1a hash sampled on an 8x8 grid of [bitmap] to detect static/paused
-         * SurfaceView frames without copying the full pixel buffer.
-         */
-        fun computeSurfaceFrameHash(bitmap: Bitmap): Long {
-            val w = bitmap.width
-            val h = bitmap.height
-            if (w <= 0 || h <= 0) return 0L
-            val stepX = (w / 8).coerceAtLeast(1)
-            val stepY = (h / 8).coerceAtLeast(1)
-            var hash = -3750763034362895579L
-            var y = stepY / 2
-            while (y < h) {
-                var x = stepX / 2
-                while (x < w) {
-                    hash = (hash xor bitmap.getPixel(x, y).toLong()) * 1099511628211L
-                    x += stepX
-                }
-                y += stepY
-            }
-            return hash
-        }
-
-        /**
-         * Array-backed overload of [computeSurfaceFrameHash] for pure JVM unit testing.
+         * Zero-allocation 64-bit FNV-1a hash sampled on an 8x8 grid of [pixels] to detect static/paused
+         * SurfaceView frames.
          */
         fun computeSurfaceFrameHash(pixels: IntArray, width: Int, height: Int): Long {
             if (width <= 0 || height <= 0 || pixels.size < width * height) return 0L

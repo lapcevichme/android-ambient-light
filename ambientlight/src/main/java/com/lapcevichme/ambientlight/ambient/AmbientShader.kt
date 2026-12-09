@@ -39,8 +39,8 @@ internal interface AmbientShaderDelegate {
  * Implements:
  * 1. Perimeter sampling: Kroos-style stacked projector copies grown by equal pixel steps (edge size).
  * 2. Letterbox/pillarbox crop: per axis, the projector shrinks to the content for glow crossing the bars.
- * 3. Vibrance boosting in HSV color space.
- * 4. Center attenuation: dims pixels directly underneath the player so no sharp duplicate video is rendered.
+ * 3. Vibrance boosting in HSV color space and contrast adjustment.
+ * 4. Optional anisotropic directional ray blur and per-pixel OLED pure-black cutoff.
  * 5. Radial distance falloff: smoothly dissolves light into the page background.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)

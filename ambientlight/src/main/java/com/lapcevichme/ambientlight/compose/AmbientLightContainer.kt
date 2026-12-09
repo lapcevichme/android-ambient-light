@@ -123,36 +123,9 @@ class AmbientLightState(
         backdropView.maxFps = maxFps
         backdropView.isDirectionalBlurEnabled = directionalBlur
     }
-}
 
-/**
- * Creates and remembers an [AmbientLightState].
- */
-@Composable
-fun rememberAmbientLightState(
-    initialEnabled: Boolean = true,
-    initialBlur: Float = 30f,
-    initialBrightness: Float = 1.0f,
-    initialVibrance: Float = 0.0f,
-    initialSpreadLimit: Float = 0.40f,
-    initialEdgeSize: Float = 0.12f,
-    initialFlickerReduction: Int = 10,
-    initialContrast: Float = 1.0f,
-    initialIsOledMode: Boolean = false,
-    initialDetectLetterbox: Boolean = true,
-    initialFadeStart: Float = 0.15f,
-    initialFadeCurve: Float = 35f,
-    initialDirectionTop: Boolean = true,
-    initialDirectionBottom: Boolean = true,
-    initialDirectionLeft: Boolean = true,
-    initialDirectionRight: Boolean = true,
-    initialMaxFps: Int = 30,
-    initialDetectPillarbox: Boolean = false,
-    initialCropLetterbox: Boolean = false,
-    initialDirectionalBlur: Boolean = false
-): AmbientLightState {
-    return rememberSaveable(
-        saver = Saver(
+    companion object {
+        val Saver: Saver<AmbientLightState, List<Any>> = Saver(
             save = { state ->
                 listOf(
                     state.isEnabled,
@@ -202,7 +175,36 @@ fun rememberAmbientLightState(
                 )
             }
         )
-    ) {
+    }
+}
+
+/**
+ * Creates and remembers an [AmbientLightState].
+ */
+@Composable
+fun rememberAmbientLightState(
+    initialEnabled: Boolean = true,
+    initialBlur: Float = 30f,
+    initialBrightness: Float = 1.0f,
+    initialVibrance: Float = 0.0f,
+    initialSpreadLimit: Float = 0.40f,
+    initialEdgeSize: Float = 0.12f,
+    initialFlickerReduction: Int = 10,
+    initialContrast: Float = 1.0f,
+    initialIsOledMode: Boolean = false,
+    initialDetectLetterbox: Boolean = true,
+    initialFadeStart: Float = 0.15f,
+    initialFadeCurve: Float = 35f,
+    initialDirectionTop: Boolean = true,
+    initialDirectionBottom: Boolean = true,
+    initialDirectionLeft: Boolean = true,
+    initialDirectionRight: Boolean = true,
+    initialMaxFps: Int = 30,
+    initialDetectPillarbox: Boolean = false,
+    initialCropLetterbox: Boolean = false,
+    initialDirectionalBlur: Boolean = false
+): AmbientLightState {
+    return rememberSaveable(saver = AmbientLightState.Saver) {
         AmbientLightState(
             initialEnabled = initialEnabled,
             initialBlur = initialBlur,

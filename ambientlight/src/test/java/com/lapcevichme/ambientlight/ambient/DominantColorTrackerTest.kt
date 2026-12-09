@@ -3,7 +3,6 @@ package com.lapcevichme.ambientlight.ambient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DominantColorTrackerTest {
@@ -61,28 +60,6 @@ class DominantColorTrackerTest {
         val reported = tracker.update(bigChange, 16, 16, CropBounds())
         assertNotNull(reported)
         assertEquals(120, red(reported!!))
-    }
-
-    @Test
-    fun oledAlpha_suppressesNearBlackAndPreservesBrightColors() {
-        val tracker = DominantColorTracker()
-        assertEquals(255, tracker.computeOledAlpha(isOledMode = false))
-
-        // Pure black -> alpha 0 in OLED mode
-        val black = IntArray(16 * 16) { rgb(5, 5, 5) }
-        tracker.update(black, 16, 16, CropBounds(), immediate = true)
-        assertEquals(0, tracker.computeOledAlpha(isOledMode = true))
-
-        // Mid-transition (~21/255 ≈ 0.0825, halfway between 0.055 and 0.11) -> partial alpha
-        val darkGray = IntArray(16 * 16) { rgb(21, 21, 21) }
-        tracker.update(darkGray, 16, 16, CropBounds(), immediate = true)
-        val midAlpha = tracker.computeOledAlpha(isOledMode = true)
-        assertTrue("Expected partial OLED alpha, got $midAlpha", midAlpha in 50..205)
-
-        // Bright saturated blue -> max channel is high, full alpha 255
-        val deepBlue = IntArray(16 * 16) { rgb(0, 0, 120) }
-        tracker.update(deepBlue, 16, 16, CropBounds(), immediate = true)
-        assertEquals(255, tracker.computeOledAlpha(isOledMode = true))
     }
 
     @Test

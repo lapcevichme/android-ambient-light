@@ -202,4 +202,49 @@ class FallbackAmbientRendererTest {
         assertEquals(240, red(out[cornerIdx]))
         assertEquals(240, blue(out[cornerIdx]))
     }
+
+    @Test
+    fun renderPixels_oledModeSuppressesNearBlackPerPixelAndPreservesBrightSide() {
+        val fw = 16
+        val fh = 16
+        // Left half near-black (V < 0.055), right half deep saturated blue (V ~ 0.71)
+        val frame = IntArray(fw * fh) { idx ->
+            val x = idx % fw
+            if (x < fw / 2) argb(255, 5, 5, 5) else argb(255, 0, 0, 180)
+        }
+        val bw = 16
+        val bh = 16
+        val out = IntArray(bw * bh)
+        val tmp = IntArray(bw * bh)
+
+        FallbackAmbientRenderer.renderPixels(
+            outPixels = out,
+            tempPixels = tmp,
+            bw = bw,
+            bh = bh,
+            framePixels = frame,
+            fw = fw,
+            fh = fh,
+            dstLeft = 0f,
+            dstTop = 0f,
+            dstWidth = 160f,
+            dstHeight = 160f,
+            playerLeft = 40f,
+            playerTop = 40f,
+            playerRight = 120f,
+            playerBottom = 120f,
+            crop = CropBounds(),
+            params = defaultParams().apply { isOledMode = true },
+            hasRenderEffectBlur = false
+        )
+
+        // Left glow (fx = 35, fy = 85) samples near-black -> fully suppressed to 0
+        val leftGlow = out[8 * bw + 3]
+        assertEquals("Near-black side should be suppressed to transparent", 0, alpha(leftGlow))
+
+        // Right glow (fx = 125, fy = 85) samples deep blue -> preserved at full blue
+        val rightGlow = out[8 * bw + 12]
+        assertTrue("Deep blue side should remain visible", alpha(rightGlow) > 200)
+        assertEquals(180, blue(rightGlow))
+    }
 }

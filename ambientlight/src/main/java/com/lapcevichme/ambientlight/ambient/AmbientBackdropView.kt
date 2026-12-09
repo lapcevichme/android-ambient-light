@@ -184,16 +184,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             field = value
             ambientShader?.updateOledMode(value)
             if (suppressUpdates) return
-            if (value && ambientShader == null && temporalSmoother.lastWidth > 0 && temporalSmoother.lastHeight > 0) {
-                computeAverageColor(
-                    temporalSmoother.lastSmoothedPixels,
-                    temporalSmoother.lastWidth,
-                    temporalSmoother.lastHeight,
-                    fallbackRenderer.lastCrop,
-                    immediate = true
-                )
-            }
-            updateFallbackAlpha()
+            refreshFallbackBuffer()
             postInvalidateOnAnimation()
         }
 
@@ -356,7 +347,8 @@ class AmbientBackdropView @JvmOverloads constructor(
             },
             maxFpsProvider = { maxFps },
             onVideoPositionChanged = { l, t, r, b -> updateVideoPosition(l, t, r, b) },
-            onFrameCaptured = { frame -> processFrame(frame) }
+            onFrameCaptured = { frame -> processFrame(frame) },
+            onPixelsCaptured = { pixels, w, h -> processFramePixels(pixels, w, h) }
         )
         setWillNotDraw(false)
         if (attrs != null) {
@@ -405,7 +397,6 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
         updateBlurEffect()
         updateFallbackColorMatrix()
-        updateFallbackAlpha()
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -442,7 +433,6 @@ class AmbientBackdropView @JvmOverloads constructor(
         updateBlurEffect()
         updateGlowBounds()
         updateFallbackColorMatrix()
-        updateFallbackAlpha()
         refreshFallbackBuffer()
         postInvalidateOnAnimation()
     }
@@ -655,11 +645,6 @@ class AmbientBackdropView @JvmOverloads constructor(
         fallbackRenderer.markColorMatrixDirty()
     }
 
-    private fun updateFallbackAlpha() {
-        if (suppressUpdates) return
-        fallbackRenderer.setAlpha(dominantColorTracker.computeOledAlpha(isOledMode))
-    }
-
     private fun processFallbackFrame(crop: CropBounds) {
         fallbackRenderer.updateCrop(crop, markDirty = true)
     }
@@ -681,12 +666,18 @@ class AmbientBackdropView @JvmOverloads constructor(
         val pixelCount = w * h
         if (rawFramePixels.size != pixelCount) rawFramePixels = IntArray(pixelCount)
         rawFrame.getPixels(rawFramePixels, 0, w, 0, 0, w, h)
+        processFramePixels(rawFramePixels, w, h)
+    }
+
+    @MainThread
+    internal fun processFramePixels(pixels: IntArray, w: Int, h: Int) {
+        if (!isAmbientEnabled || w <= 0 || h <= 0 || pixels.size < w * h) return
 
         val nowMs = SystemClock.uptimeMillis()
         val anyBarDetection = isLetterboxDetectionEnabled || isPillarboxDetectionEnabled
         val crop = if (anyBarDetection) {
             letterboxDetector.detectPixels(
-                rawFramePixels, w, h, nowMs,
+                pixels, w, h, nowMs,
                 detectHorizontal = isLetterboxDetectionEnabled,
                 detectVertical = isPillarboxDetectionEnabled
             )
@@ -702,12 +693,12 @@ class AmbientBackdropView @JvmOverloads constructor(
         val activeCrop = if (isEffectiveFullCropEnabled()) targetCrop else crop
         val shader = ambientShader
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val smoothed = temporalSmoother.smoothPixels(rawFramePixels, w, h, nowMs)
+            val smoothed = temporalSmoother.smoothPixels(pixels, w, h, nowMs)
             shader.updateCrop(activeCrop)
             shader.updateTexture(smoothed)
             hasValidFrame = true
         } else {
-            temporalSmoother.smoothPixelsOnly(rawFramePixels, w, h, nowMs)
+            temporalSmoother.smoothPixelsOnly(pixels, w, h, nowMs)
             processFallbackFrame(activeCrop)
             hasValidFrame = true
         }
@@ -726,14 +717,10 @@ class AmbientBackdropView @JvmOverloads constructor(
         crop: CropBounds,
         immediate: Boolean = false
     ) {
-        val needsListener = onDominantColorListener != null
-        val needsFallbackOled = isOledMode && ambientShader == null
-        if (!needsListener && !needsFallbackOled) return
-
+        val listener = onDominantColorListener ?: return
         val newColor = dominantColorTracker.update(pixels, width, height, crop, immediate)
-        updateFallbackAlpha()
         if (newColor != null) {
-            onDominantColorListener?.invoke(newColor)
+            listener.invoke(newColor)
         }
     }
 
@@ -838,7 +825,6 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
         updateBlurEffect()
         updateFallbackColorMatrix()
-        updateFallbackAlpha()
         updateGlowBounds()
         if (ambientShader == null) {
             refreshFallbackBuffer()
@@ -873,6 +859,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             fallbackRenderParams.directionalBlurStrength = directionalBlurStrength()
             fallbackRenderParams.isDirectionalBlurEnabled = isDirectionalBlurEnabled
             fallbackRenderParams.isFullCropEnabled = isEffectiveFullCropEnabled()
+            fallbackRenderParams.isOledMode = isOledMode
             fallbackRenderParams.directionTop = directionTop
             fallbackRenderParams.directionRight = directionRight
             fallbackRenderParams.directionBottom = directionBottom
