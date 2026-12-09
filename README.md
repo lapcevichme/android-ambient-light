@@ -60,41 +60,30 @@ dependencies {
 
 ### 1. Jetpack Compose
 
-```
+```kotlin
 @Composable
 fun VideoPlayerScreen(exoPlayer: ExoPlayer) {
     val ambientState = rememberAmbientLightState()
-    val textureView = remember { InterceptingTextureView(LocalContext.current) }
-
-    // Connect player and texture view
-    DisposableEffect(Unit) {
-        exoPlayer.setVideoTextureView(textureView)
-        onDispose { exoPlayer.clearVideoTextureView(textureView) }
-    }
 
     AmbientLightContainer(
         state = ambientState,
         modifier = Modifier.fillMaxWidth().height(320.dp)
-    ) { backdropView ->
-        // Connect frame capture loop and auto-sync coordinates
-        rememberAmbientVideoConnector(backdropView, textureView)
-
-        // Player with padding to give ambient light room to shine
-        Box(
+    ) {
+        AmbientVideoSurface(
+            onAttach = { exoPlayer.setVideoTextureView(it) },
+            onDetach = { exoPlayer.clearVideoTextureView(it) },
+            attachKey = exoPlayer,
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .aspectRatio(16f / 9f)
-        ) {
-            AndroidView(
-                factory = { textureView },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        )
     }
 }
 ```
+
+> Use `AmbientSurfaceView` instead of `AmbientVideoSurface` for lower-power `SurfaceView` (`PixelCopy`) playback. For advanced layouts that share a single `TextureView`/`SurfaceView` across screens (e.g. portrait ↔ fullscreen), use the low-level `rememberAmbientVideoConnector` / `rememberAmbientSurfaceConnector` APIs directly.
 
 ### 2. Classic Android Views / XML
 
@@ -185,7 +174,10 @@ fun CustomAmbientControls(state: AmbientLightState) {
 | `state.edgeSize` | `Float` | `0.12f` | How deep inside the frame border colors are sampled; Kroos' edge size (`0.0f` .. `0.5f`) | 
 | `state.flickerReduction` | `Int` | `10` | Temporal smoothing percentage (`0` .. `100`) | 
 | `state.isOledMode` | `Boolean` | `false` | Deep black cutoff to eliminate weak glow on OLED panels | 
-| `state.detectLetterbox` | `Boolean` | `true` | Real-time automatic black bar detection (21:9, 4:3) | 
+| `state.directionalBlur` | `Boolean` | `false` | Anisotropic blur along ray direction to keep bright rays crisp against dark areas | 
+| `state.detectLetterbox` | `Boolean` | `true` | Real-time detection of horizontal black bars (top & bottom, e.g. 21:9) | 
+| `state.detectPillarbox` | `Boolean` | `false` | Real-time detection of vertical black sidebars (left & right, e.g. 4:3) | 
+| `state.cropLetterbox` | `Boolean` | `false` | Clips detected black bars on the player view (`View.setClipBounds`) so glow fills the bar area | 
 | `state.directionTop` | `Boolean` | `true` | Independent toggle for top glow | 
 | `state.directionBottom` | `Boolean` | `true` | Independent toggle for bottom glow | 
 | `state.directionLeft` | `Boolean` | `true` | Independent toggle for left glow | 
@@ -251,9 +243,14 @@ AmbientLight supports both rendering surfaces:
 
 **Compose (`SurfaceView`):**
 ```kotlin
-val surfaceView = remember { SurfaceView(context) }
-rememberAmbientSurfaceConnector(backdropView, surfaceView)
-// exoPlayer.setVideoSurfaceView(surfaceView)
+AmbientLightContainer(state = ambientState, modifier = Modifier.fillMaxWidth().height(320.dp)) {
+    AmbientSurfaceView(
+        onAttach = { exoPlayer.setVideoSurfaceView(it) },
+        onDetach = { exoPlayer.clearVideoSurfaceView(it) },
+        attachKey = exoPlayer,
+        modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f)
+    )
+}
 ```
 
 **XML / Views (`SurfaceView`):**
