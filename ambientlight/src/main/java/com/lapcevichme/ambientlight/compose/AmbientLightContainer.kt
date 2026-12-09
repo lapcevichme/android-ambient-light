@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -227,6 +229,12 @@ fun rememberAmbientLightState(
 }
 
 /**
+ * Provides the enclosing [AmbientLightContainer]'s [AmbientBackdropView] to descendant composables
+ * such as [AmbientVideoSurface] and [AmbientSurfaceView].
+ */
+val LocalAmbientBackdropView = staticCompositionLocalOf<AmbientBackdropView?> { null }
+
+/**
  * Top-level Composable container placing [AmbientBackdropView] behind user content
  * and automatically keeping light parameters synchronized.
  */
@@ -251,7 +259,9 @@ fun AmbientLightContainer(
         }
 
         // LAYER 1: Foreground video content and controls
-        content(backdropView)
+        CompositionLocalProvider(LocalAmbientBackdropView provides backdropView) {
+            content(backdropView)
+        }
     }
 }
 
