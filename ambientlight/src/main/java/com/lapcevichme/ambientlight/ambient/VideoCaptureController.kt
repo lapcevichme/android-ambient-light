@@ -61,6 +61,7 @@ internal class VideoCaptureController(
     private val surfaceCopyBuffers = arrayOfNulls<Bitmap>(2)
     private var surfaceCopyBufferIndex = 0
     private var surfaceCopyInFlight = false
+    private var surfaceCopyInFlightSessionId = -1
     private var surfaceCopyScheduled = false
     private var surfaceCopySessionId = 0
     private var hasSurfaceFrameHash = false
@@ -255,6 +256,7 @@ internal class VideoCaptureController(
         surfaceCopyScheduled = false
         if (resetInFlight) {
             surfaceCopyInFlight = false
+            surfaceCopyInFlightSessionId = -1
         }
     }
 
@@ -435,6 +437,7 @@ internal class VideoCaptureController(
         val session = surfaceCopySessionId
         val startMs = SystemClock.uptimeMillis()
         surfaceCopyInFlight = true
+        surfaceCopyInFlightSessionId = session
         try {
             PixelCopy.request(
                 surfaceView,
@@ -446,10 +449,15 @@ internal class VideoCaptureController(
                         0L
                     }
                     hostView.post {
-                        surfaceCopyInFlight = false
+                        if (session == surfaceCopyInFlightSessionId) {
+                            surfaceCopyInFlight = false
+                            surfaceCopyInFlightSessionId = -1
+                        }
                         if (session != surfaceCopySessionId) {
-                            // Previous session was stopped; if a newer session is active, kick it off now
-                            startSurfaceCopyLoop(immediate = true)
+                            // Previous session was stopped; if a newer session is active and not yet in flight, kick it off now
+                            if (!surfaceCopyInFlight) {
+                                startSurfaceCopyLoop(immediate = true)
+                            }
                             return@post
                         }
                         if (copyResult == PixelCopy.SUCCESS) {
@@ -483,7 +491,10 @@ internal class VideoCaptureController(
             )
         } catch (_: IllegalArgumentException) {
             // Surface became invalid between isValid check and PixelCopy.request()
-            surfaceCopyInFlight = false
+            if (session == surfaceCopyInFlightSessionId) {
+                surfaceCopyInFlight = false
+                surfaceCopyInFlightSessionId = -1
+            }
             scheduleNextSurfaceCopy(SURFACE_ERROR_BACKOFF_MS)
         }
     }

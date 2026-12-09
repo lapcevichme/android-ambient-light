@@ -844,7 +844,7 @@ internal class LetterboxDetector(
             return true
         }
 
-        val threshold = lineCount * 2 * (1f - (allowedAnomaliesPercentage - 10f) / 100f)
+        val threshold = lineCount * 2 * (1f - (allowedAnomaliesPercentage - 10f).coerceAtLeast(0f) / 100f)
         if (edges.count { !it.deviates } < threshold) {
             return true
         }

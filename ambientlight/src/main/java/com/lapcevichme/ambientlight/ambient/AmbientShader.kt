@@ -304,34 +304,41 @@ internal class AmbientShader : AmbientShaderDelegate {
     override fun updateCrop(bounds: CropBounds) {
         if (bounds == lastCrop) return
         lastCrop = bounds
-        val cropOffsetX = bounds.left
-        val cropOffsetY = bounds.top
-        val cropScaleX = 1f - (bounds.left + bounds.right)
-        val cropScaleY = 1f - (bounds.top + bounds.bottom)
+        val cropOffsetX = if (bounds.left.isFinite()) bounds.left.coerceIn(0f, 1f) else 0f
+        val cropOffsetY = if (bounds.top.isFinite()) bounds.top.coerceIn(0f, 1f) else 0f
+        val right = if (bounds.right.isFinite()) bounds.right.coerceIn(0f, 1f) else 0f
+        val bottom = if (bounds.bottom.isFinite()) bounds.bottom.coerceIn(0f, 1f) else 0f
+        val cropScaleX = (1f - (cropOffsetX + right)).coerceAtLeast(0.01f)
+        val cropScaleY = (1f - (cropOffsetY + bottom)).coerceAtLeast(0.01f)
 
         runtimeShader.setFloatUniform("uCropOffset", cropOffsetX, cropOffsetY)
-        runtimeShader.setFloatUniform("uCropScale", cropScaleX.coerceAtLeast(0.01f), cropScaleY.coerceAtLeast(0.01f))
+        runtimeShader.setFloatUniform("uCropScale", cropScaleX, cropScaleY)
     }
 
     override fun updateSpreadLimit(limit: Float) {
-        runtimeShader.setFloatUniform("uSpreadLimit", limit)
+        val safe = if (limit.isFinite()) limit.coerceAtLeast(0f) else 0f
+        runtimeShader.setFloatUniform("uSpreadLimit", safe)
     }
 
     override fun updateEdgeSize(edgeSize: Float) {
-        runtimeShader.setFloatUniform("uEdgeSize", edgeSize)
+        val safe = if (edgeSize.isFinite()) edgeSize.coerceAtLeast(0f) else 0.12f
+        runtimeShader.setFloatUniform("uEdgeSize", safe)
     }
 
     override fun updateVibrance(vibrance: Float) {
-        // saturateValue() is only defined for [-1, 1]; beyond that the curve divides by zero (NaN colors)
-        runtimeShader.setFloatUniform("uVibrance", vibrance.coerceIn(-1f, 1f))
+        // saturateValue() is only defined for [-1, 1]; beyond that (or NaN) the curve divides by zero
+        val safe = if (vibrance.isFinite()) vibrance.coerceIn(-1f, 1f) else 0f
+        runtimeShader.setFloatUniform("uVibrance", safe)
     }
 
     override fun updateBrightness(brightness: Float) {
-        runtimeShader.setFloatUniform("uBrightness", brightness)
+        val safe = if (brightness.isFinite()) brightness.coerceAtLeast(0f) else 1f
+        runtimeShader.setFloatUniform("uBrightness", safe)
     }
 
     override fun updateContrast(contrast: Float) {
-        runtimeShader.setFloatUniform("uContrast", contrast)
+        val safe = if (contrast.isFinite()) contrast.coerceAtLeast(0f) else 1f
+        runtimeShader.setFloatUniform("uContrast", safe)
     }
 
     override fun updateDirections(top: Boolean, right: Boolean, bottom: Boolean, left: Boolean) {
@@ -345,8 +352,10 @@ internal class AmbientShader : AmbientShaderDelegate {
     }
 
     override fun updateFadeParams(fadeStart: Float, fadeCurve: Float) {
-        runtimeShader.setFloatUniform("uFadeStart", fadeStart)
-        runtimeShader.setFloatUniform("uFadeCurve", fadeCurve)
+        val safeStart = if (fadeStart.isFinite()) fadeStart.coerceIn(0f, 1f) else 0.15f
+        val safeCurve = if (fadeCurve.isFinite()) fadeCurve.coerceAtLeast(1f) else 35f
+        runtimeShader.setFloatUniform("uFadeStart", safeStart)
+        runtimeShader.setFloatUniform("uFadeCurve", safeCurve)
     }
 
     override fun updateOledMode(enabled: Boolean) {

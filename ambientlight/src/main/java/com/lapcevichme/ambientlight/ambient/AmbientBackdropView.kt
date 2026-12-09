@@ -75,6 +75,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateSpreadLimit(value)
+            if (suppressUpdates) return
             updateGlowBounds()
             postInvalidateOnAnimation()
         }
@@ -87,6 +88,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateEdgeSize(value)
+            if (suppressUpdates) return
             refreshFallbackBuffer()
             postInvalidateOnAnimation()
         }
@@ -96,6 +98,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateBrightness(value)
+            if (suppressUpdates) return
             updateFallbackColorMatrix()
             postInvalidateOnAnimation()
         }
@@ -105,6 +108,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateVibrance(value)
+            if (suppressUpdates) return
             updateFallbackColorMatrix()
             postInvalidateOnAnimation()
         }
@@ -114,6 +118,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateContrast(value)
+            if (suppressUpdates) return
             updateFallbackColorMatrix()
             postInvalidateOnAnimation()
         }
@@ -148,6 +153,7 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private fun syncDirections() {
         ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
+        if (suppressUpdates) return
         updateGlowBounds()
         postInvalidateOnAnimation()
     }
@@ -157,6 +163,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateFadeParams(fadeStart, fadeCurve)
+            if (suppressUpdates) return
             refreshFallbackBuffer()
             postInvalidateOnAnimation()
         }
@@ -166,6 +173,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateFadeParams(fadeStart, fadeCurve)
+            if (suppressUpdates) return
             refreshFallbackBuffer()
             postInvalidateOnAnimation()
         }
@@ -175,6 +183,7 @@ class AmbientBackdropView @JvmOverloads constructor(
             if (field == value) return
             field = value
             ambientShader?.updateOledMode(value)
+            if (suppressUpdates) return
             if (value && ambientShader == null && temporalSmoother.lastWidth > 0 && temporalSmoother.lastHeight > 0) {
                 computeAverageColor(
                     temporalSmoother.lastSmoothedPixels,

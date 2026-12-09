@@ -120,16 +120,25 @@ internal class FallbackAmbientRenderer(
     }
 
     private fun applyColorMatrix(contrast: Float, vibrance: Float, brightness: Float) {
+        val safeContrast = if (contrast.isFinite()) contrast.coerceAtLeast(0f) else 1.0f
+        val safeVibrance = if (vibrance.isFinite()) vibrance else 0.0f
+        val safeBrightness = if (brightness.isFinite()) brightness.coerceAtLeast(0f) else 1.0f
+
+        if (safeContrast == 1.0f && safeVibrance == 0.0f && safeBrightness == 1.0f) {
+            paint.colorFilter = null
+            return
+        }
+
         colorMatrix.reset()
 
         // 1. Contrast (centered at 128)
-        if (contrast != 1.0f) {
-            val translate = (1f - contrast) * 128f
+        if (safeContrast != 1.0f) {
+            val translate = (1f - safeContrast) * 128f
             tempColorMatrix.set(
                 floatArrayOf(
-                    contrast, 0f, 0f, 0f, translate,
-                    0f, contrast, 0f, 0f, translate,
-                    0f, 0f, contrast, 0f, translate,
+                    safeContrast, 0f, 0f, 0f, translate,
+                    0f, safeContrast, 0f, 0f, translate,
+                    0f, 0f, safeContrast, 0f, translate,
                     0f, 0f, 0f, 1f, 0f
                 )
             )
@@ -137,19 +146,18 @@ internal class FallbackAmbientRenderer(
         }
 
         // 2. Vibrance / Saturation
-        if (vibrance != 0.0f) {
-            val sat = (1f + vibrance * 0.7f).coerceAtLeast(0f)
+        if (safeVibrance != 0.0f) {
+            val sat = (1f + safeVibrance * 0.7f).coerceAtLeast(0f)
             tempColorMatrix.setSaturation(sat)
             colorMatrix.postConcat(tempColorMatrix)
         }
 
         // 3. Brightness: when dimming (< 1.0), scale only alpha so SRC_OVER produces linear dimming (not b^2)
-        if (brightness != 1.0f) {
-            val b = brightness.coerceAtLeast(0f)
-            if (b < 1f) {
-                tempColorMatrix.setScale(1f, 1f, 1f, b)
+        if (safeBrightness != 1.0f) {
+            if (safeBrightness < 1f) {
+                tempColorMatrix.setScale(1f, 1f, 1f, safeBrightness)
             } else {
-                tempColorMatrix.setScale(b, b, b, 1f)
+                tempColorMatrix.setScale(safeBrightness, safeBrightness, safeBrightness, 1f)
             }
             colorMatrix.postConcat(tempColorMatrix)
         }
@@ -452,10 +460,11 @@ internal class FallbackAmbientRenderer(
                     temp[rowOffset + x] = if (a == 0) {
                         0
                     } else {
-                        ((a / count) shl 24) or
-                            ((r / a).coerceIn(0, 255) shl 16) or
-                            ((g / a).coerceIn(0, 255) shl 8) or
-                            (b / a).coerceIn(0, 255)
+                        val halfA = a ushr 1
+                        (((a + (count ushr 1)) / count) shl 24) or
+                            (((r + halfA) / a).coerceIn(0, 255) shl 16) or
+                            (((g + halfA) / a).coerceIn(0, 255) shl 8) or
+                            ((b + halfA) / a).coerceIn(0, 255)
                     }
                 }
             }
@@ -481,10 +490,11 @@ internal class FallbackAmbientRenderer(
                     pixels[rowOffset + x] = if (a == 0) {
                         0
                     } else {
-                        ((a / count) shl 24) or
-                            ((r / a).coerceIn(0, 255) shl 16) or
-                            ((g / a).coerceIn(0, 255) shl 8) or
-                            (b / a).coerceIn(0, 255)
+                        val halfA = a ushr 1
+                        (((a + (count ushr 1)) / count) shl 24) or
+                            (((r + halfA) / a).coerceIn(0, 255) shl 16) or
+                            (((g + halfA) / a).coerceIn(0, 255) shl 8) or
+                            ((b + halfA) / a).coerceIn(0, 255)
                     }
                 }
             }
