@@ -255,10 +255,10 @@ class AmbientBackdropView @JvmOverloads constructor(
             val effectiveFullCrop = isEffectiveFullCropEnabled()
             ambientShader?.updateFullCrop(effectiveFullCrop)
             if (effectiveFullCrop) {
-                val targetCrop = captureController.lastAppliedTargetCrop
+                val targetCrop = letterboxDetector.targetCropBounds
                 ambientShader?.updateCrop(targetCrop)
                 fallbackRenderer.updateCrop(targetCrop)
-                captureController.applyVideoClipBounds(targetCrop)
+                captureController.updateTargetCropAndClip(targetCrop)
             } else {
                 val activeCrop = letterboxDetector.currentCropBounds
                 ambientShader?.updateCrop(activeCrop)
@@ -317,6 +317,12 @@ class AmbientBackdropView @JvmOverloads constructor(
      * falls back to 30 fps.
      */
     var maxFps: Int = 30
+        set(value) {
+            if (field == value) return
+            field = value
+            if (suppressUpdates) return
+            captureController.onMaxFpsChanged()
+        }
 
     var onDominantColorListener: ((Int) -> Unit)? = null
 
@@ -537,9 +543,13 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     /**
      * Detaches the previously connected [InterceptingTextureView] and releases listeners and buffers.
+     *
+     * When [textureView] is provided, detachment only occurs if that exact view is still attached,
+     * preventing a disposing screen/composable from detaching a newly attached player view.
      */
-    fun detachTextureView() {
-        captureController.detachTextureView()
+    @JvmOverloads
+    fun detachTextureView(textureView: InterceptingTextureView? = null) {
+        captureController.detachTextureView(textureView)
     }
 
     /**
@@ -565,9 +575,13 @@ class AmbientBackdropView @JvmOverloads constructor(
     /**
      * Detaches the previously connected [SurfaceView], stops [android.view.PixelCopy] polling, and releases its
      * background [android.os.HandlerThread] and buffers.
+     *
+     * When [surfaceView] is provided, detachment only occurs if that exact view is still attached,
+     * preventing a disposing screen/composable from detaching a newly attached player view.
      */
-    fun detachSurfaceView() {
-        captureController.detachSurfaceView()
+    @JvmOverloads
+    fun detachSurfaceView(surfaceView: SurfaceView? = null) {
+        captureController.detachSurfaceView(surfaceView)
     }
 
     override fun onAttachedToWindow() {
@@ -609,7 +623,8 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private fun updateGlowBounds() {
         if (suppressUpdates) return
-        if (spreadLimit <= 0f) {
+        val safeSpread = if (spreadLimit.isFinite()) spreadLimit else 0f
+        if (safeSpread <= 0f) {
             glowBoundsRect.setEmpty()
             return
         }
@@ -621,7 +636,7 @@ class AmbientBackdropView @JvmOverloads constructor(
 
         // Same physical reach on every side as the AGSL falloff (spreadLimit * 2.2 * half video width)
         val vWidth = (lastPixelRight - lastPixelLeft).coerceAtLeast(1f)
-        val reach = vWidth * 1.1f * spreadLimit
+        val reach = vWidth * 1.1f * safeSpread
 
         val left = if (directionLeft) lastPixelLeft - reach else lastPixelLeft
         val top = if (directionTop) lastPixelTop - reach else lastPixelTop
@@ -788,6 +803,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         val prevBrightness = brightness
         val prevVibrance = vibrance
         val prevContrast = contrast
+        val prevMaxFps = maxFps
         val dirsChanged = directionTop != config.directionTop ||
             directionBottom != config.directionBottom ||
             directionLeft != config.directionLeft ||
@@ -835,6 +851,9 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
         if (prevBrightness != brightness || prevVibrance != vibrance || prevContrast != contrast) {
             updateFallbackColorMatrix()
+        }
+        if (prevMaxFps != maxFps) {
+            captureController.onMaxFpsChanged()
         }
         val needsFallbackRefresh = prevEdge != edgeSize ||
             prevFadeStart != fadeStart ||
@@ -927,7 +946,7 @@ class AmbientBackdropView @JvmOverloads constructor(
 
         val shader = ambientShader
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (spreadLimit <= 0f) return
+            if (!spreadLimit.isFinite() || spreadLimit <= 0f) return
             if (hasVideoPosition) {
                 val left = (glowBoundsRect.left - 2f).coerceIn(0f, width.toFloat())
                 val top = (glowBoundsRect.top - 2f).coerceIn(0f, height.toFloat())

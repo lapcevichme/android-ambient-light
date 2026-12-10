@@ -247,4 +247,52 @@ class FallbackAmbientRendererTest {
         assertTrue("Deep blue side should remain visible", alpha(rightGlow) > 200)
         assertEquals(180, blue(rightGlow))
     }
+
+    @Test
+    fun renderPixels_handlesNonFiniteParamsWithoutCrashing() {
+        val fw = 16
+        val fh = 16
+        val frame = IntArray(fw * fh) { argb(255, 200, 120, 40) }
+        val bw = 16
+        val bh = 16
+        val out = IntArray(bw * bh)
+        val tmp = IntArray(bw * bh)
+
+        val badParams = FallbackAmbientRenderer.RenderParams(
+            spreadLimit = Float.NaN,
+            edgeSize = Float.NaN,
+            fadeStart = Float.NaN,
+            fadeCurve = Float.POSITIVE_INFINITY,
+            blur = Float.NaN,
+            directionalBlurStrength = Float.NaN
+        )
+
+        assertEquals(0, FallbackAmbientRenderer.computeBlurPasses(Float.NaN, false, hasRenderEffectBlur = false))
+        FallbackAmbientRenderer.renderPixels(
+            outPixels = out,
+            tempPixels = tmp,
+            bw = bw,
+            bh = bh,
+            framePixels = frame,
+            fw = fw,
+            fh = fh,
+            dstLeft = 0f,
+            dstTop = 0f,
+            dstWidth = 160f,
+            dstHeight = 160f,
+            playerLeft = 40f,
+            playerTop = 40f,
+            playerRight = 120f,
+            playerBottom = 120f,
+            crop = CropBounds(),
+            params = badParams,
+            hasRenderEffectBlur = false
+        )
+
+        // Center inside player rect should still sample cleanly
+        val center = out[8 * bw + 8]
+        assertEquals(200, red(center))
+        assertEquals(120, green(center))
+        assertEquals(40, blue(center))
+    }
 }

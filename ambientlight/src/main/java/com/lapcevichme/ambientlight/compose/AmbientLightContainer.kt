@@ -295,7 +295,7 @@ fun rememberAmbientVideoConnector(
     DisposableEffect(backdropView, textureView, downsampleWidth, downsampleHeight) {
         backdropView.attachTextureView(textureView, downsampleWidth, downsampleHeight)
         onDispose {
-            backdropView.detachTextureView()
+            backdropView.detachTextureView(textureView)
         }
     }
 }
@@ -320,7 +320,7 @@ fun rememberAmbientSurfaceConnector(
     DisposableEffect(backdropView, surfaceView, downsampleWidth, downsampleHeight) {
         backdropView.attachSurfaceView(surfaceView, downsampleWidth, downsampleHeight)
         onDispose {
-            backdropView.detachSurfaceView()
+            backdropView.detachSurfaceView(surfaceView)
         }
     }
 }

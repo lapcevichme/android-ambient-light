@@ -49,14 +49,16 @@ internal class VideoCaptureController(
     private var lastCapturedFrameTimeNs = 0L
     private val videoLocation = IntArray(2)
     private val backdropLocation = IntArray(2)
+    private val videoScaleScratch = FloatArray(2)
+    private val hostScaleScratch = FloatArray(2)
+    private val relativeRectScratch = FloatArray(4)
     private val videoClipRect = Rect()
     private val clipCoordsScratch = IntArray(4)
     private var hasAppliedVideoClip = false
     private var lastClippedWidth = -1
     private var lastClippedHeight = -1
     private var lastClippedCrop: CropBounds? = null
-    var lastAppliedTargetCrop: CropBounds = CropBounds()
-        private set
+    private var lastAppliedTargetCrop: CropBounds = CropBounds()
 
     // SurfaceView PixelCopy state (asynchronous capture on a dedicated HandlerThread)
     private var surfaceHolderCallback: SurfaceHolder.Callback? = null
@@ -102,10 +104,10 @@ internal class VideoCaptureController(
         }
     }
 
-    fun detachTextureView() {
-        if (attachedTextureViewRef != null) {
-            detachAllVideoViews()
-        }
+    fun detachTextureView(textureView: InterceptingTextureView? = null) {
+        val current = attachedTextureViewRef ?: return
+        if (textureView != null && current.get() !== textureView) return
+        detachAllVideoViews()
     }
 
     fun attachSurfaceView(
@@ -129,9 +131,15 @@ internal class VideoCaptureController(
         }
     }
 
-    fun detachSurfaceView() {
-        if (attachedSurfaceViewRef != null) {
-            detachAllVideoViews()
+    fun detachSurfaceView(surfaceView: SurfaceView? = null) {
+        val current = attachedSurfaceViewRef ?: return
+        if (surfaceView != null && current.get() !== surfaceView) return
+        detachAllVideoViews()
+    }
+
+    fun onMaxFpsChanged() {
+        if (attachedSurfaceViewRef?.get() != null) {
+            startSurfaceCopyLoop(immediate = true)
         }
     }
 
@@ -290,17 +298,44 @@ internal class VideoCaptureController(
             hostView.getLocationOnScreen(backdropLocation)
         }
 
-        val invScaleX = if (hostView.scaleX != 0f) 1f / hostView.scaleX else 1f
-        val invScaleY = if (hostView.scaleY != 0f) 1f / hostView.scaleY else 1f
-        val relLeft = (videoLocation[0] - backdropLocation[0]) * invScaleX
-        val relTop = (videoLocation[1] - backdropLocation[1]) * invScaleY
-        val relRight = relLeft + videoView.width * videoView.scaleX * invScaleX
-        val relBottom = relTop + videoView.height * videoView.scaleY * invScaleY
+        computeCumulativeScale(videoView, videoScaleScratch)
+        computeCumulativeScale(hostView, hostScaleScratch)
+        computeRelativeVideoRect(
+            videoLocX = videoLocation[0],
+            videoLocY = videoLocation[1],
+            videoWidth = videoView.width,
+            videoHeight = videoView.height,
+            videoScaleX = videoScaleScratch[0],
+            videoScaleY = videoScaleScratch[1],
+            hostLocX = backdropLocation[0],
+            hostLocY = backdropLocation[1],
+            hostScaleX = hostScaleScratch[0],
+            hostScaleY = hostScaleScratch[1],
+            outRect = relativeRectScratch
+        )
 
-        onVideoPositionChanged(relLeft, relTop, relRight, relBottom)
+        onVideoPositionChanged(
+            relativeRectScratch[0],
+            relativeRectScratch[1],
+            relativeRectScratch[2],
+            relativeRectScratch[3]
+        )
         if (isEffectiveFullCropEnabled()) {
             applyVideoClipBounds(lastAppliedTargetCrop)
         }
+    }
+
+    private fun computeCumulativeScale(view: View, outScale: FloatArray) {
+        var sx = 1f
+        var sy = 1f
+        var current: View? = view
+        while (current != null) {
+            sx *= current.scaleX
+            sy *= current.scaleY
+            current = current.parent as? View
+        }
+        outScale[0] = sx
+        outScale[1] = sy
     }
 
     private fun detachAllVideoViews() {
@@ -570,6 +605,35 @@ internal class VideoCaptureController(
         const val SURFACE_ERROR_BACKOFF_MS = 300L
         const val SURFACE_IDLE_DELAY_MS = 1000L
         const val SURFACE_IDLE_INTERVAL_MS = 150L
+
+        /**
+         * Maps a video view's window/screen location and cumulative scale into the host backdrop's
+         * local coordinate space, writing `[left, top, right, bottom]` into [outRect].
+         */
+        fun computeRelativeVideoRect(
+            videoLocX: Int,
+            videoLocY: Int,
+            videoWidth: Int,
+            videoHeight: Int,
+            videoScaleX: Float,
+            videoScaleY: Float,
+            hostLocX: Int,
+            hostLocY: Int,
+            hostScaleX: Float,
+            hostScaleY: Float,
+            outRect: FloatArray
+        ) {
+            val invHostScaleX = if (hostScaleX.isFinite() && hostScaleX != 0f) 1f / hostScaleX else 1f
+            val invHostScaleY = if (hostScaleY.isFinite() && hostScaleY != 0f) 1f / hostScaleY else 1f
+            val safeVideoScaleX = if (videoScaleX.isFinite()) videoScaleX else 1f
+            val safeVideoScaleY = if (videoScaleY.isFinite()) videoScaleY else 1f
+            val relLeft = (videoLocX - hostLocX) * invHostScaleX
+            val relTop = (videoLocY - hostLocY) * invHostScaleY
+            outRect[0] = relLeft
+            outRect[1] = relTop
+            outRect[2] = relLeft + videoWidth * safeVideoScaleX * invHostScaleX
+            outRect[3] = relTop + videoHeight * safeVideoScaleY * invHostScaleY
+        }
 
         /**
          * Computes `[left, top, right, bottom]` pixel clip bounds for [crop] inside a view of

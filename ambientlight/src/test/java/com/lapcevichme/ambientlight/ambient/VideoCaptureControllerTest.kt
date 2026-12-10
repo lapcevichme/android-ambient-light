@@ -92,4 +92,28 @@ class VideoCaptureControllerTest {
         val hashChanged = VideoCaptureController.computeSurfaceFrameHash(frameB, w, h)
         assertNotEquals(hashA1, hashChanged)
     }
+
+    @Test
+    fun computeRelativeVideoRect_accountsForCumulativeAncestorScale() {
+        val out = FloatArray(4)
+        // Ancestor above both host and video scaled by 2x, plus container around video scaled by 1.5x (total 3x)
+        VideoCaptureController.computeRelativeVideoRect(
+            videoLocX = 140,
+            videoLocY = 220,
+            videoWidth = 100,
+            videoHeight = 50,
+            videoScaleX = 3.0f,
+            videoScaleY = 3.0f,
+            hostLocX = 100,
+            hostLocY = 200,
+            hostScaleX = 2.0f,
+            hostScaleY = 2.0f,
+            outRect = out
+        )
+
+        assertEquals(20f, out[0], 0.001f)   // (140 - 100) / 2
+        assertEquals(10f, out[1], 0.001f)   // (220 - 200) / 2
+        assertEquals(170f, out[2], 0.001f)  // 20 + 100 * 3 / 2
+        assertEquals(85f, out[3], 0.001f)   // 10 + 50 * 3 / 2
+    }
 }
