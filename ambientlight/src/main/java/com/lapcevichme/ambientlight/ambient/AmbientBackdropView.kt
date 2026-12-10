@@ -64,6 +64,7 @@ class AmbientBackdropView @JvmOverloads constructor(
                 captureController.stopSurfaceCopyLoop()
                 captureController.clearVideoClipBounds()
             }
+            updateBlurEffect()
             postInvalidateOnAnimation()
         }
 
@@ -152,8 +153,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
 
     private fun syncDirections() {
-        ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
         if (suppressUpdates) return
+        ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
         updateGlowBounds()
         postInvalidateOnAnimation()
     }
@@ -162,8 +163,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
-            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
             if (suppressUpdates) return
+            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
             refreshFallbackBuffer()
             postInvalidateOnAnimation()
         }
@@ -172,8 +173,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
-            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
             if (suppressUpdates) return
+            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
             refreshFallbackBuffer()
             postInvalidateOnAnimation()
         }
@@ -460,6 +461,13 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private fun updateBlurEffect() {
         if (suppressUpdates || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (!isAmbientEnabled) {
+            if (appliedBlurRadius != 0f) {
+                appliedBlurRadius = 0f
+                setRenderEffect(null)
+            }
+            return
+        }
         val playerHeight = if (hasVideoPosition) lastPixelBottom - lastPixelTop else height.toFloat()
         // Kroos: blurPx = blur2 * (projectorHeight / 512) * 1.275 ≈ 0.0025 * blur2 * height (CSS blur = sigma).
         // RenderEffect takes a radius and converts it with sigma = 0.57735 * radius + 0.5, so invert that.
@@ -783,12 +791,34 @@ class AmbientBackdropView @JvmOverloads constructor(
         directionalBlur = isDirectionalBlurEnabled
     )
 
+    private fun matchesConfig(config: AmbientConfig): Boolean =
+        isAmbientEnabled == config.isEnabled &&
+            blur == config.blur &&
+            brightness == config.brightness &&
+            vibrance == config.vibrance &&
+            contrast == config.contrast &&
+            spreadLimit == config.spreadLimit &&
+            edgeSize == config.edgeSize &&
+            flickerReduction == config.flickerReduction &&
+            isOledMode == config.isOledMode &&
+            isLetterboxDetectionEnabled == config.detectLetterbox &&
+            isPillarboxDetectionEnabled == config.detectPillarbox &&
+            isLetterboxCropEnabled == config.cropLetterbox &&
+            fadeStart == config.fadeStart &&
+            fadeCurve == config.fadeCurve &&
+            directionTop == config.directionTop &&
+            directionBottom == config.directionBottom &&
+            directionLeft == config.directionLeft &&
+            directionRight == config.directionRight &&
+            maxFps == config.maxFps &&
+            isDirectionalBlurEnabled == config.directionalBlur
+
     /**
      * Applies all parameters from [config] in a single batch with one invalidation pass.
      */
     @MainThread
     fun applyConfig(config: AmbientConfig) {
-        if (config == toConfig()) return
+        if (matchesConfig(config)) return
         val prevEnabled = isAmbientEnabled
         val prevLetterbox = isLetterboxDetectionEnabled
         val prevPillarbox = isPillarboxDetectionEnabled
@@ -844,7 +874,15 @@ class AmbientBackdropView @JvmOverloads constructor(
         val blurChanged = prevBlur != blur || prevDirBlur != isDirectionalBlurEnabled
         if (blurChanged) {
             ambientShader?.updateDirectionalBlur(directionalBlurStrength())
+        }
+        if (blurChanged || prevEnabled != isAmbientEnabled) {
             updateBlurEffect()
+        }
+        if (dirsChanged) {
+            ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
+        }
+        if (prevFadeStart != fadeStart || prevFadeCurve != fadeCurve) {
+            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
         }
         if (prevSpread != spreadLimit || dirsChanged) {
             updateGlowBounds()
@@ -922,6 +960,8 @@ class AmbientBackdropView @JvmOverloads constructor(
         ambientShader?.updateFullCrop(effectiveFullCrop)
         ambientShader?.updateCrop(restoredActive)
         fallbackRenderer.updateCrop(restoredActive)
+        ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
+        ambientShader?.updateFadeParams(fadeStart, fadeCurve)
         ambientShader?.updateDirectionalBlur(directionalBlurStrength())
         captureController.syncPreDrawListener()
         captureController.updateTargetCropAndClip(restoredTarget)

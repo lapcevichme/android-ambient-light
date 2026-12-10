@@ -297,6 +297,7 @@ internal class AmbientShader : AmbientShaderDelegate {
             lastTexHeight = h
             runtimeShader.setFloatUniform("uTextureResolution", w.toFloat(), h.toFloat())
         }
+        // Fresh BitmapShader per frame forces HWUI/Skia to pick up pixels mutated via Bitmap.setPixels().
         val bitmapShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         runtimeShader.setInputShader("videoTexture", bitmapShader)
     }

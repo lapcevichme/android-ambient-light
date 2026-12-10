@@ -128,6 +128,10 @@ internal class LetterboxDetector(
     private val topEdgesBuf = ArrayList<EdgePoint>(SCANLINES_AMOUNT * 2)
     private val bottomEdgesBuf = ArrayList<EdgePoint>(SCANLINES_AMOUNT * 2)
     private val allEdgesBuf = ArrayList<EdgePoint>(SCANLINES_AMOUNT * 4)
+    private var validYScratch = IntArray(SCANLINES_AMOUNT * 4)
+    private var distinctScanlinesScratch = IntArray(SCANLINES_AMOUNT * 4)
+    private val combinedHistoryBuf = ArrayList<HistoryEntry>(historySize + 1)
+    private var lastPercentageCertainty = 0f
 
     // Rotating scanline offset across frames (prevents getting stuck on a static logo)
     private var xOffsetIndex = 0
@@ -411,15 +415,20 @@ internal class LetterboxDetector(
         )
 
         // 5. Compute bar percentage & certainty
-        val (percentage, certainty) = getPercentage(
+        val rawPct = getPercentage(
             exceedsDeviationLimit = exceedsDeviation,
             maxSize = primaryLen,
             edges = allEdges,
             lineCount = lineCount,
             currentPercentage = currentPercentage
         )
+        val percentage = if (rawPct.isNaN()) null else rawPct
+        val certainty = lastPercentageCertainty
 
-        val validCount = allEdges.count { !it.deviates }
+        var validCount = 0
+        for (i in 0 until allEdges.size) {
+            if (!allEdges[i].deviates) validCount++
+        }
         val minRequiredRatio = (100f - allowedAnomaliesPercentage) / 100f
         if (!(percentage != null && percentage < currentPercentage) &&
             validCount.toFloat() / (lineCount * 2) < minRequiredRatio
@@ -515,19 +524,15 @@ internal class LetterboxDetector(
 
             if (included - shrinkBy < minIncluded) break
 
-            for (i in 0 until count) {
+            for (i in 0 until included) {
                 val idx = sampleIndexes[i]
-                if (i < included) {
-                    sampleDiffs[idx] = abs(avgR - sampleR[idx]) +
-                        abs(avgG - sampleG[idx]) +
-                        abs(avgB - sampleB[idx])
-                } else {
-                    sampleDiffs[idx] += 1000
-                }
+                sampleDiffs[idx] = abs(avgR - sampleR[idx]) +
+                    abs(avgG - sampleG[idx]) +
+                    abs(avgB - sampleB[idx])
             }
 
-            // Insertion sort on <=128 indices (zero allocations, fast on nearly-sorted passes)
-            for (i in 1 until count) {
+            // Insertion sort only on the active [0 until included) prefix (excluded tail is never read again)
+            for (i in 1 until included) {
                 val key = sampleIndexes[i]
                 val keyDiff = sampleDiffs[key]
                 var j = i - 1
@@ -840,20 +845,39 @@ internal class LetterboxDetector(
         lineCount: Int,
         maxSize: Int
     ): Boolean {
-        if (topEdges.none { !it.deviates } || bottomEdges.none { !it.deviates }) {
+        var hasValidTop = false
+        for (i in 0 until topEdges.size) {
+            if (!topEdges[i].deviates) {
+                hasValidTop = true
+                break
+            }
+        }
+        var hasValidBottom = false
+        for (i in 0 until bottomEdges.size) {
+            if (!bottomEdges[i].deviates) {
+                hasValidBottom = true
+                break
+            }
+        }
+        if (!hasValidTop || !hasValidBottom) {
             return true
         }
 
         val threshold = lineCount * 2 * (1f - (allowedAnomaliesPercentage - 10f).coerceAtLeast(0f) / 100f)
-        if (edges.count { !it.deviates } < threshold) {
+        var validCount = 0
+        for (i in 0 until edges.size) {
+            if (!edges[i].deviates) validCount++
+        }
+        if (validCount < threshold) {
             return true
         }
 
         // Iteratively discard the single scanline furthest from the mean until at threshold
-        while (edges.count { !it.deviates } > threshold) {
+        while (validCount > threshold) {
             var sum = 0f
             var cnt = 0
-            for (e in edges) {
+            for (i in 0 until edges.size) {
+                val e = edges[i]
                 if (!e.deviates) {
                     sum += e.yIndex
                     cnt++
@@ -863,7 +887,8 @@ internal class LetterboxDetector(
             val avg = sum / cnt
             var worst: EdgePoint? = null
             var worstGap = -1f
-            for (e in edges) {
+            for (i in 0 until edges.size) {
+                val e = edges[i]
                 if (!e.deviates) {
                     val gap = abs(avg - e.yIndex)
                     if (gap > worstGap) {
@@ -872,23 +897,52 @@ internal class LetterboxDetector(
                     }
                 }
             }
-            worst?.deviates = true
+            if (worst == null) break
+            worst.deviates = true
+            validCount--
         }
 
-        val validTop = topEdges.filter { !it.deviates }
-        val validBottom = bottomEdges.filter { !it.deviates }
-        if (validTop.isEmpty() || validBottom.isEmpty()) return true
+        var topCount = 0
+        var topSum = 0
+        var topMin = Int.MAX_VALUE
+        var topMax = Int.MIN_VALUE
+        for (i in 0 until topEdges.size) {
+            val e = topEdges[i]
+            if (!e.deviates) {
+                val y = e.yIndex
+                topCount++
+                topSum += y
+                if (y < topMin) topMin = y
+                if (y > topMax) topMax = y
+            }
+        }
+
+        var bottomCount = 0
+        var bottomSum = 0
+        var bottomMin = Int.MAX_VALUE
+        var bottomMax = Int.MIN_VALUE
+        for (i in 0 until bottomEdges.size) {
+            val e = bottomEdges[i]
+            if (!e.deviates) {
+                val y = e.yIndex
+                bottomCount++
+                bottomSum += y
+                if (y < bottomMin) bottomMin = y
+                if (y > bottomMax) bottomMax = y
+            }
+        }
+        if (topCount == 0 || bottomCount == 0) return true
 
         // Minimum pixel tolerance prevents 1px quantization on 128x72 from rejecting clean bars
         val maxAllowedSideDeviation = max(maxSize * 0.008f, 1.5f)
-        val maxTopDev = (validTop.maxOf { it.yIndex } - validTop.minOf { it.yIndex }).toFloat()
-        val maxBottomDev = (validBottom.maxOf { it.yIndex } - validBottom.minOf { it.yIndex }).toFloat()
+        val maxTopDev = (topMax - topMin).toFloat()
+        val maxBottomDev = (bottomMax - bottomMin).toFloat()
         if (maxTopDev > maxAllowedSideDeviation && maxBottomDev > maxAllowedSideDeviation) {
             return true
         }
 
-        val avgTop = validTop.sumOf { it.yIndex }.toFloat() / validTop.size
-        val avgBottom = validBottom.sumOf { it.yIndex }.toFloat() / validBottom.size
+        val avgTop = topSum.toFloat() / topCount
+        val avgBottom = bottomSum.toFloat() / bottomCount
         val sidesDeviation = abs(avgTop - avgBottom)
 
         val maxAllowedDeviation = max(
@@ -905,39 +959,94 @@ internal class LetterboxDetector(
             return true
         }
 
-        val allValid = edges.filter { !it.deviates }
-        val maxAllDev = (allValid.maxOf { it.yIndex } - allValid.minOf { it.yIndex }).toFloat()
+        val maxAllDev = (max(topMax, bottomMax) - min(topMin, bottomMin)).toFloat()
         return maxAllDev > maxAllowedDeviation
     }
 
+    /**
+     * Computes detected bar percentage, or [Float.NaN] when no valid bar percentage can be derived.
+     * Writes the corresponding certainty into [lastPercentageCertainty] to avoid boxing/Pair allocations.
+     */
     private fun getPercentage(
         exceedsDeviationLimit: Boolean,
         maxSize: Int,
         edges: List<EdgePoint>,
         lineCount: Int,
         currentPercentage: Float
-    ): Pair<Float?, Float> {
+    ): Float {
         val lowerSizeThreshold = maxSize * ((currentPercentage - 2f) / 100f)
         val baseOffsetPercentage = 0.3f
         var certainty = 1f
         var size: Float
 
         if (exceedsDeviationLimit) {
-            val uncertainLower = edges.filter { it.certainty > 0.02f && it.yIndex < lowerSizeThreshold }
-            val distinctScanlines = uncertainLower.mapTo(HashSet()) { (if (it.isTop) 1 else -1) * (it.xIndex + 1) }.size
-            if (distinctScanlines.toFloat() / (lineCount * 2) < 0.3f) {
-                return null to 0f
+            var uncertainCount = 0
+            var certaintySum = 0.0
+            var minY = Int.MAX_VALUE
+            var distinctCount = 0
+            for (i in 0 until edges.size) {
+                val e = edges[i]
+                if (e.certainty > 0.02f && e.yIndex < lowerSizeThreshold) {
+                    uncertainCount++
+                    certaintySum += e.certainty.toDouble()
+                    if (e.yIndex < minY) minY = e.yIndex
+
+                    val key = (if (e.isTop) 1 else -1) * (e.xIndex + 1)
+                    var seen = false
+                    for (j in 0 until distinctCount) {
+                        if (distinctScanlinesScratch[j] == key) {
+                            seen = true
+                            break
+                        }
+                    }
+                    if (!seen) {
+                        if (distinctCount >= distinctScanlinesScratch.size) {
+                            distinctScanlinesScratch = distinctScanlinesScratch.copyOf(distinctScanlinesScratch.size * 2)
+                        }
+                        distinctScanlinesScratch[distinctCount++] = key
+                    }
+                }
             }
-            certainty = uncertainLower.sumOf { it.certainty.toDouble() }.toFloat() / uncertainLower.size
-            size = uncertainLower.minOf { it.yIndex }.toFloat()
+            if (uncertainCount == 0 || distinctCount.toFloat() / (lineCount * 2) < 0.3f) {
+                lastPercentageCertainty = 0f
+                return Float.NaN
+            }
+            certainty = (certaintySum / uncertainCount).toFloat()
+            size = minY.toFloat()
             if (size > 0f) {
                 size += maxSize * (offsetPercentage / 100f)
             }
         } else {
-            val sortedValid = edges.filter { !it.deviates }.sortedBy { it.yIndex }
-            if (sortedValid.isEmpty()) return null to 0f
-            val upperHalf = sortedValid.subList(sortedValid.size / 2, sortedValid.size)
-            size = upperHalf.sumOf { it.yIndex }.toFloat() / upperHalf.size
+            var validCount = 0
+            for (i in 0 until edges.size) {
+                val e = edges[i]
+                if (!e.deviates) {
+                    if (validCount >= validYScratch.size) {
+                        validYScratch = validYScratch.copyOf(validYScratch.size * 2)
+                    }
+                    validYScratch[validCount++] = e.yIndex
+                }
+            }
+            if (validCount == 0) {
+                lastPercentageCertainty = 0f
+                return Float.NaN
+            }
+            // Insertion sort in-place on <=10 elements
+            for (i in 1 until validCount) {
+                val key = validYScratch[i]
+                var j = i - 1
+                while (j >= 0 && validYScratch[j] > key) {
+                    validYScratch[j + 1] = validYScratch[j]
+                    j--
+                }
+                validYScratch[j + 1] = key
+            }
+            val startIdx = validCount / 2
+            var sum = 0
+            for (i in startIdx until validCount) {
+                sum += validYScratch[i]
+            }
+            size = sum.toFloat() / (validCount - startIdx)
             if (size > 0f) {
                 size += maxSize * ((baseOffsetPercentage + offsetPercentage) / 100f)
             }
@@ -945,7 +1054,8 @@ internal class LetterboxDetector(
 
         val rawPct = ((size / maxSize) * 10000f).roundToInt() / 100f
         val clampedPct = min(rawPct.coerceAtLeast(0f), MAX_BAR_PERCENTAGE)
-        return clampedPct to certainty
+        lastPercentageCertainty = certainty
+        return clampedPct
     }
 
     /**
@@ -990,14 +1100,16 @@ internal class LetterboxDetector(
         }
 
         val detectedPercentage = percentage
-        val combined = ArrayList<HistoryEntry>(history.size + 1).apply {
-            addAll(history)
-            add(HistoryEntry(detectedPercentage, certainty, info.colorR, info.colorG, info.colorB))
-        }
-        for (item in combined) {
+        val newEntry = HistoryEntry(detectedPercentage, certainty, info.colorR, info.colorG, info.colorB)
+        val combined = combinedHistoryBuf
+        combined.clear()
+        combined.addAll(history)
+        combined.add(newEntry)
+        for (i in 0 until combined.size) {
+            val item = combined[i]
             var occ = 0
-            for (other in combined) {
-                if (abs(item.percentage - other.percentage) < GROUP_BY_PERCENTAGE) occ++
+            for (j in 0 until combined.size) {
+                if (abs(item.percentage - combined[j].percentage) < GROUP_BY_PERCENTAGE) occ++
             }
             item.occurrences = occ
         }
@@ -1045,7 +1157,7 @@ internal class LetterboxDetector(
             history.retainAll { abs(it.percentage - resolved) < MAX_DIVERGENCE_PERCENTAGE }
         }
 
-        history.add(HistoryEntry(detectedPercentage, certainty, info.colorR, info.colorG, info.colorB))
+        history.add(newEntry)
         if (history.size > historySize) {
             history.subList(0, history.size - historySize).clear()
         }
