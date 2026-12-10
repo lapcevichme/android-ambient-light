@@ -82,7 +82,52 @@ public data class AmbientConfig(
 
     override fun describeContents(): Int = 0
 
+    /**
+     * Returns a sanitized copy with non-finite (`NaN` / `Infinity`) values replaced by defaults
+     * and out-of-range parameters clamped to safe bounds. Returns `this` without allocating when
+     * all fields are already valid.
+     */
+    public fun normalized(): AmbientConfig {
+        val safeBlur = if (blur.isFinite()) blur.coerceAtLeast(0f) else Default.blur
+        val safeBrightness = if (brightness.isFinite()) brightness.coerceAtLeast(0f) else Default.brightness
+        val safeVibrance = if (vibrance.isFinite()) vibrance.coerceIn(-1f, 1f) else Default.vibrance
+        val safeContrast = if (contrast.isFinite()) contrast.coerceAtLeast(0f) else Default.contrast
+        val safeSpread = if (spreadLimit.isFinite()) spreadLimit.coerceAtLeast(0f) else Default.spreadLimit
+        val safeEdge = if (edgeSize.isFinite()) edgeSize.coerceAtLeast(0f) else Default.edgeSize
+        val safeFlicker = flickerReduction.coerceIn(0, 100)
+        val safeFadeStart = if (fadeStart.isFinite()) fadeStart.coerceIn(0f, 1f) else Default.fadeStart
+        val safeFadeCurve = if (fadeCurve.isFinite()) fadeCurve.coerceAtLeast(1f) else Default.fadeCurve
+        val safeMaxFps = if (maxFps <= 0) 0 else maxFps.coerceAtMost(MAX_FPS_LIMIT)
+
+        if (safeBlur == blur &&
+            safeBrightness == brightness &&
+            safeVibrance == vibrance &&
+            safeContrast == contrast &&
+            safeSpread == spreadLimit &&
+            safeEdge == edgeSize &&
+            safeFlicker == flickerReduction &&
+            safeFadeStart == fadeStart &&
+            safeFadeCurve == fadeCurve &&
+            safeMaxFps == maxFps
+        ) {
+            return this
+        }
+        return copy(
+            blur = safeBlur,
+            brightness = safeBrightness,
+            vibrance = safeVibrance,
+            contrast = safeContrast,
+            spreadLimit = safeSpread,
+            edgeSize = safeEdge,
+            flickerReduction = safeFlicker,
+            fadeStart = safeFadeStart,
+            fadeCurve = safeFadeCurve,
+            maxFps = safeMaxFps
+        )
+    }
+
     public companion object {
+        public const val MAX_FPS_LIMIT: Int = 120
         public val Default: AmbientConfig = AmbientConfig()
 
         @JvmField

@@ -693,10 +693,7 @@ public class AmbientBackdropView @JvmOverloads constructor(
      */
     public fun toConfig(): AmbientConfig = config
 
-    private fun normalizeConfig(raw: AmbientConfig): AmbientConfig {
-        val clampedFlicker = raw.flickerReduction.coerceIn(0, 100)
-        return if (clampedFlicker == raw.flickerReduction) raw else raw.copy(flickerReduction = clampedFlicker)
-    }
+    private fun normalizeConfig(raw: AmbientConfig): AmbientConfig = raw.normalized()
 
     /**
      * Applies all parameters from [config] in a single batch with one invalidation pass.

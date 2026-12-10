@@ -74,6 +74,10 @@ internal class VideoCaptureController(
     private var hasSurfaceFrameHash = false
     private var lastSurfaceFrameHash = 0L
     private var staticSurfaceSinceMs = 0L
+    private var hasPositionSignature = false
+    private var lastVideoSignature = 0L
+    private var lastHostSignature = 0L
+    private val syncCoordinatesRunnable = Runnable { syncAttachedVideoCoordinates() }
     private val surfaceCopyRunnable = Runnable {
         surfaceCopyScheduled = false
         requestSurfacePixelCopy()
@@ -100,7 +104,7 @@ internal class VideoCaptureController(
         if (hostView.isAttachedToWindow) {
             registerAttachedListeners(overwriteExisting = true)
             syncAttachedVideoCoordinates()
-            hostView.post { syncAttachedVideoCoordinates() }
+            hostView.post(syncCoordinatesRunnable)
         }
     }
 
@@ -127,7 +131,7 @@ internal class VideoCaptureController(
         if (hostView.isAttachedToWindow) {
             registerAttachedListeners(overwriteExisting = true)
             syncAttachedVideoCoordinates()
-            hostView.post { syncAttachedVideoCoordinates() }
+            hostView.post(syncCoordinatesRunnable)
         }
     }
 
@@ -144,15 +148,17 @@ internal class VideoCaptureController(
     }
 
     fun onAttachedToWindow() {
+        hasPositionSignature = false
         if (attachedVideoViewRef?.get() != null) {
             registerAttachedListeners(overwriteExisting = pendingOverwriteExisting)
             syncAttachedVideoCoordinates()
             // One-shot post handles re-attach where local bounds did not change inside a moved parent
-            hostView.post { syncAttachedVideoCoordinates() }
+            hostView.post(syncCoordinatesRunnable)
         }
     }
 
     fun onDetachedFromWindow() {
+        hasPositionSignature = false
         clearVideoClipBounds()
         unregisterAttachedListeners()
         attachedFrameBuffer = null
@@ -242,8 +248,26 @@ internal class VideoCaptureController(
         val shouldListen = listenersRegistered && isAmbientEnabled() && hostView.isAttachedToWindow && hostView.isShown
         if (shouldListen && attachedPreDrawListener == null) {
             val preDrawListener = ViewTreeObserver.OnPreDrawListener {
-                if (isAmbientEnabled() && hostView.isShown && attachedVideoViewRef?.get()?.isShown == true) {
-                    syncAttachedVideoCoordinates()
+                if (isAmbientEnabled() && hostView.isShown) {
+                    val videoView = attachedVideoViewRef?.get()
+                    if (videoView != null && videoView.isShown) {
+                        if (hostView.windowToken !== videoView.windowToken) {
+                            syncAttachedVideoCoordinates()
+                        } else {
+                            val videoSig = computeViewHierarchySignature(videoView)
+                            val hostSig = computeViewHierarchySignature(hostView)
+                            if (!hasPositionSignature ||
+                                videoSig != lastVideoSignature ||
+                                hostSig != lastHostSignature
+                            ) {
+                                syncAttachedVideoCoordinates(
+                                    precomputedVideoSig = videoSig,
+                                    precomputedHostSig = hostSig,
+                                    hasPrecomputedSignature = true
+                                )
+                            }
+                        }
+                    }
                 }
                 true
             }
@@ -285,15 +309,28 @@ internal class VideoCaptureController(
         }
     }
 
-    fun syncAttachedVideoCoordinates() {
+    fun syncAttachedVideoCoordinates(
+        precomputedVideoSig: Long = 0L,
+        precomputedHostSig: Long = 0L,
+        hasPrecomputedSignature: Boolean = false
+    ) {
         val videoView = attachedVideoViewRef?.get() ?: return
         if (!hostView.isAttachedToWindow || !videoView.isAttachedToWindow) return
         if (videoView.width <= 0 || videoView.height <= 0 || hostView.width <= 0 || hostView.height <= 0) return
 
         if (hostView.windowToken === videoView.windowToken) {
+            if (hasPrecomputedSignature) {
+                lastVideoSignature = precomputedVideoSig
+                lastHostSignature = precomputedHostSig
+            } else {
+                lastVideoSignature = computeViewHierarchySignature(videoView)
+                lastHostSignature = computeViewHierarchySignature(hostView)
+            }
+            hasPositionSignature = true
             videoView.getLocationInWindow(videoLocation)
             hostView.getLocationInWindow(backdropLocation)
         } else {
+            hasPositionSignature = false
             videoView.getLocationOnScreen(videoLocation)
             hostView.getLocationOnScreen(backdropLocation)
         }
@@ -325,6 +362,27 @@ internal class VideoCaptureController(
         }
     }
 
+    private fun computeViewHierarchySignature(view: View): Long {
+        var hash = -3750763034362895579L
+        var current: View? = view
+        while (current != null) {
+            hash = (hash xor current.left.toLong()) * 1099511628211L
+            hash = (hash xor current.top.toLong()) * 1099511628211L
+            hash = (hash xor current.width.toLong()) * 1099511628211L
+            hash = (hash xor current.height.toLong()) * 1099511628211L
+            hash = (hash xor current.scrollX.toLong()) * 1099511628211L
+            hash = (hash xor current.scrollY.toLong()) * 1099511628211L
+            hash = (hash xor current.translationX.toRawBits().toLong()) * 1099511628211L
+            hash = (hash xor current.translationY.toRawBits().toLong()) * 1099511628211L
+            hash = (hash xor current.scaleX.toRawBits().toLong()) * 1099511628211L
+            hash = (hash xor current.scaleY.toRawBits().toLong()) * 1099511628211L
+            hash = (hash xor current.pivotX.toRawBits().toLong()) * 1099511628211L
+            hash = (hash xor current.pivotY.toRawBits().toLong()) * 1099511628211L
+            current = current.parent as? View
+        }
+        return hash
+    }
+
     private fun computeCumulativeScale(view: View, outScale: FloatArray) {
         var sx = 1f
         var sy = 1f
@@ -339,6 +397,7 @@ internal class VideoCaptureController(
     }
 
     private fun detachAllVideoViews() {
+        hasPositionSignature = false
         clearVideoClipBounds()
         unregisterAttachedListeners()
         attachedVideoViewRef = null
@@ -539,7 +598,11 @@ internal class VideoCaptureController(
                             } else {
                                 onPixelsCaptured(pixels, w, h)
                                 val fps = maxFpsProvider()
-                                val effectiveFps = if (fps > 0) fps else DEFAULT_SURFACE_COPY_FPS
+                                val effectiveFps = if (fps > 0) {
+                                    fps.coerceAtMost(AmbientConfig.MAX_FPS_LIMIT)
+                                } else {
+                                    DEFAULT_SURFACE_COPY_FPS
+                                }
                                 val intervalMs = (1000L / effectiveFps).coerceAtLeast(1L)
                                 val elapsedMs = (SystemClock.uptimeMillis() - startMs).coerceAtLeast(0L)
                                 scheduleNextSurfaceCopy((intervalMs - elapsedMs).coerceAtLeast(0L))
@@ -588,6 +651,7 @@ internal class VideoCaptureController(
             textureView?.onFrameUpdatedListener = null
         }
 
+        hostView.removeCallbacks(syncCoordinatesRunnable)
         stopSurfaceCopyLoop(resetInFlight = true)
         surfaceHolderCallback?.let { cb ->
             surfaceView?.holder?.removeCallback(cb)
