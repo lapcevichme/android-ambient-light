@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,7 +31,7 @@ import com.lapcevichme.ambientlight.player.InterceptingTextureView
  * State holder controlling all parameters of the ambient light glow and rays.
  */
 @Stable
-class AmbientLightState(
+public class AmbientLightState(
     initialEnabled: Boolean = true,
     initialBlur: Float = 30f,
     initialBrightness: Float = 1.0f,
@@ -52,28 +53,28 @@ class AmbientLightState(
     initialCropLetterbox: Boolean = false,
     initialDirectionalBlur: Boolean = false
 ) {
-    var isEnabled by mutableStateOf(initialEnabled)
-    var blur by mutableFloatStateOf(initialBlur)
-    var brightness by mutableFloatStateOf(initialBrightness)
-    var vibrance by mutableFloatStateOf(initialVibrance)
-    var spreadLimit by mutableFloatStateOf(initialSpreadLimit)
-    var edgeSize by mutableFloatStateOf(initialEdgeSize)
-    var flickerReduction by mutableIntStateOf(initialFlickerReduction)
-    var contrast by mutableFloatStateOf(initialContrast)
-    var isOledMode by mutableStateOf(initialIsOledMode)
-    var detectLetterbox by mutableStateOf(initialDetectLetterbox)
-    var detectPillarbox by mutableStateOf(initialDetectPillarbox)
-    var cropLetterbox by mutableStateOf(initialCropLetterbox)
-    var fadeStart by mutableFloatStateOf(initialFadeStart)
-    var fadeCurve by mutableFloatStateOf(initialFadeCurve)
-    var directionTop by mutableStateOf(initialDirectionTop)
-    var directionBottom by mutableStateOf(initialDirectionBottom)
-    var directionLeft by mutableStateOf(initialDirectionLeft)
-    var directionRight by mutableStateOf(initialDirectionRight)
-    var maxFps by mutableIntStateOf(initialMaxFps)
-    var directionalBlur by mutableStateOf(initialDirectionalBlur)
+    public var isEnabled: Boolean by mutableStateOf(initialEnabled)
+    public var blur: Float by mutableFloatStateOf(initialBlur)
+    public var brightness: Float by mutableFloatStateOf(initialBrightness)
+    public var vibrance: Float by mutableFloatStateOf(initialVibrance)
+    public var spreadLimit: Float by mutableFloatStateOf(initialSpreadLimit)
+    public var edgeSize: Float by mutableFloatStateOf(initialEdgeSize)
+    public var flickerReduction: Int by mutableIntStateOf(initialFlickerReduction)
+    public var contrast: Float by mutableFloatStateOf(initialContrast)
+    public var isOledMode: Boolean by mutableStateOf(initialIsOledMode)
+    public var detectLetterbox: Boolean by mutableStateOf(initialDetectLetterbox)
+    public var detectPillarbox: Boolean by mutableStateOf(initialDetectPillarbox)
+    public var cropLetterbox: Boolean by mutableStateOf(initialCropLetterbox)
+    public var fadeStart: Float by mutableFloatStateOf(initialFadeStart)
+    public var fadeCurve: Float by mutableFloatStateOf(initialFadeCurve)
+    public var directionTop: Boolean by mutableStateOf(initialDirectionTop)
+    public var directionBottom: Boolean by mutableStateOf(initialDirectionBottom)
+    public var directionLeft: Boolean by mutableStateOf(initialDirectionLeft)
+    public var directionRight: Boolean by mutableStateOf(initialDirectionRight)
+    public var maxFps: Int by mutableIntStateOf(initialMaxFps)
+    public var directionalBlur: Boolean by mutableStateOf(initialDirectionalBlur)
 
-    constructor(initialConfig: AmbientConfig) : this(
+    public constructor(initialConfig: AmbientConfig) : this(
         initialEnabled = initialConfig.isEnabled,
         initialBlur = initialConfig.blur,
         initialBrightness = initialConfig.brightness,
@@ -99,7 +100,7 @@ class AmbientLightState(
     /**
      * Captures the current mutable state as an immutable [AmbientConfig] snapshot.
      */
-    fun toConfig(): AmbientConfig = AmbientConfig(
+    public fun toConfig(): AmbientConfig = AmbientConfig(
         isEnabled = isEnabled,
         blur = blur,
         brightness = brightness,
@@ -125,7 +126,7 @@ class AmbientLightState(
     /**
      * Applies all values from [config] into this state holder.
      */
-    fun applyConfig(config: AmbientConfig) {
+    public fun applyConfig(config: AmbientConfig) {
         isEnabled = config.isEnabled
         blur = config.blur
         brightness = config.brightness
@@ -151,19 +152,19 @@ class AmbientLightState(
     /**
      * Resets all parameters to their optimal default settings.
      */
-    fun resetToDefaults() {
+    public fun resetToDefaults() {
         applyConfig(AmbientConfig.Default)
     }
 
     /**
      * Synchronizes this state's properties into the backing [AmbientBackdropView].
      */
-    fun applyTo(backdropView: AmbientBackdropView) {
+    public fun applyTo(backdropView: AmbientBackdropView) {
         backdropView.applyConfig(toConfig())
     }
 
-    companion object {
-        val Saver: Saver<AmbientLightState, AmbientConfig> = Saver(
+    public companion object {
+        public val Saver: Saver<AmbientLightState, AmbientConfig> = Saver(
             save = { it.toConfig() },
             restore = { AmbientLightState(it) }
         )
@@ -174,7 +175,7 @@ class AmbientLightState(
  * Creates and remembers an [AmbientLightState] initialized from an [AmbientConfig].
  */
 @Composable
-fun rememberAmbientLightState(
+public fun rememberAmbientLightState(
     initialConfig: AmbientConfig
 ): AmbientLightState {
     return rememberSaveable(saver = AmbientLightState.Saver) {
@@ -186,7 +187,7 @@ fun rememberAmbientLightState(
  * Creates and remembers an [AmbientLightState].
  */
 @Composable
-fun rememberAmbientLightState(
+public fun rememberAmbientLightState(
     initialEnabled: Boolean = true,
     initialBlur: Float = 30f,
     initialBrightness: Float = 1.0f,
@@ -238,14 +239,15 @@ fun rememberAmbientLightState(
  * Provides the enclosing [AmbientLightContainer]'s [AmbientBackdropView] to descendant composables
  * such as [AmbientVideoSurface] and [AmbientSurfaceView].
  */
-val LocalAmbientBackdropView = staticCompositionLocalOf<AmbientBackdropView?> { null }
+public val LocalAmbientBackdropView: ProvidableCompositionLocal<AmbientBackdropView?> =
+    staticCompositionLocalOf { null }
 
 /**
  * Top-level Composable container placing [AmbientBackdropView] behind user content
  * and automatically keeping light parameters synchronized.
  */
 @Composable
-fun AmbientLightContainer(
+public fun AmbientLightContainer(
     state: AmbientLightState,
     modifier: Modifier = Modifier,
     backdropView: AmbientBackdropView = rememberAmbientBackdropView(),
@@ -275,18 +277,17 @@ fun AmbientLightContainer(
  * Helper to remember an [AmbientBackdropView] instance bound to the local context.
  */
 @Composable
-fun rememberAmbientBackdropView(): AmbientBackdropView {
+public fun rememberAmbientBackdropView(): AmbientBackdropView {
     val context = LocalContext.current
     return remember(context) { AmbientBackdropView(context) }
 }
 
 /**
- * Helper to link an [InterceptingTextureView] with an [AmbientBackdropView],
+ * Links an [InterceptingTextureView] with an [AmbientBackdropView],
  * creating a zero-allocation frame capture loop and automatic position synchronization.
  */
-@SuppressLint("ComposableNaming")
 @Composable
-fun rememberAmbientVideoConnector(
+public fun AmbientVideoConnector(
     backdropView: AmbientBackdropView,
     textureView: InterceptingTextureView,
     downsampleWidth: Int = 128,
@@ -301,7 +302,7 @@ fun rememberAmbientVideoConnector(
 }
 
 /**
- * Helper to link a [SurfaceView] with an [AmbientBackdropView] using asynchronous `PixelCopy`
+ * Links a [SurfaceView] with an [AmbientBackdropView] using asynchronous `PixelCopy`
  * capture on a background thread.
  *
  * Lower battery consumption (hardware overlay) and no synchronous GPU readback on the UI thread,
@@ -309,9 +310,8 @@ fun rememberAmbientVideoConnector(
  * still cannot be captured. Capture rate follows [AmbientLightState.maxFps] (falling back to 30 fps
  * when `<= 0`).
  */
-@SuppressLint("ComposableNaming")
 @Composable
-fun rememberAmbientSurfaceConnector(
+public fun AmbientSurfaceConnector(
     backdropView: AmbientBackdropView,
     surfaceView: SurfaceView,
     downsampleWidth: Int = 128,
@@ -323,5 +323,59 @@ fun rememberAmbientSurfaceConnector(
             backdropView.detachSurfaceView(surfaceView)
         }
     }
+}
+
+/**
+ * Helper to link an [InterceptingTextureView] with an [AmbientBackdropView],
+ * creating a zero-allocation frame capture loop and automatic position synchronization.
+ */
+@Deprecated(
+    message = "Unit-returning Composables should use PascalCase per Compose API guidelines. Use AmbientVideoConnector instead.",
+    replaceWith = ReplaceWith(
+        "AmbientVideoConnector(backdropView, textureView, downsampleWidth, downsampleHeight)",
+        "com.lapcevichme.ambientlight.compose.AmbientVideoConnector"
+    )
+)
+@SuppressLint("ComposableNaming")
+@Composable
+public fun rememberAmbientVideoConnector(
+    backdropView: AmbientBackdropView,
+    textureView: InterceptingTextureView,
+    downsampleWidth: Int = 128,
+    downsampleHeight: Int = 72
+) {
+    AmbientVideoConnector(
+        backdropView = backdropView,
+        textureView = textureView,
+        downsampleWidth = downsampleWidth,
+        downsampleHeight = downsampleHeight
+    )
+}
+
+/**
+ * Helper to link a [SurfaceView] with an [AmbientBackdropView] using asynchronous `PixelCopy`
+ * capture on a background thread.
+ */
+@Deprecated(
+    message = "Unit-returning Composables should use PascalCase per Compose API guidelines. Use AmbientSurfaceConnector instead.",
+    replaceWith = ReplaceWith(
+        "AmbientSurfaceConnector(backdropView, surfaceView, downsampleWidth, downsampleHeight)",
+        "com.lapcevichme.ambientlight.compose.AmbientSurfaceConnector"
+    )
+)
+@SuppressLint("ComposableNaming")
+@Composable
+public fun rememberAmbientSurfaceConnector(
+    backdropView: AmbientBackdropView,
+    surfaceView: SurfaceView,
+    downsampleWidth: Int = 128,
+    downsampleHeight: Int = 72
+) {
+    AmbientSurfaceConnector(
+        backdropView = backdropView,
+        surfaceView = surfaceView,
+        downsampleWidth = downsampleWidth,
+        downsampleHeight = downsampleHeight
+    )
 }
 

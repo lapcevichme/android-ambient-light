@@ -60,8 +60,8 @@ import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
 import com.lapcevichme.ambientlight.ambient.AmbientSettingsBottomSheet
 import com.lapcevichme.ambientlight.app.ui.theme.AmbientLightTheme
 import com.lapcevichme.ambientlight.compose.rememberAmbientLightState
-import com.lapcevichme.ambientlight.compose.rememberAmbientSurfaceConnector
-import com.lapcevichme.ambientlight.compose.rememberAmbientVideoConnector
+import com.lapcevichme.ambientlight.compose.AmbientSurfaceConnector
+import com.lapcevichme.ambientlight.compose.AmbientVideoConnector
 import com.lapcevichme.ambientlight.player.InterceptingTextureView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -319,9 +319,9 @@ fun AmbientSandboxScreen() {
     }
 
     if (useSurfaceView) {
-        rememberAmbientSurfaceConnector(backdropView, surfaceView)
+        AmbientSurfaceConnector(backdropView, surfaceView)
     } else {
-        rememberAmbientVideoConnector(backdropView, textureView)
+        AmbientVideoConnector(backdropView, textureView)
     }
 
     DisposableEffect(exoPlayer, useSurfaceView) {

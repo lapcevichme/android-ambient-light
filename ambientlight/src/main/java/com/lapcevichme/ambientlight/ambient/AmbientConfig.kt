@@ -11,27 +11,27 @@ import androidx.compose.runtime.Immutable
  * Compose `rememberSaveable` without a custom `Saver`.
  */
 @Immutable
-data class AmbientConfig(
-    val isEnabled: Boolean = true,
-    val blur: Float = 30f,
-    val brightness: Float = 1.0f,
-    val vibrance: Float = 0.0f,
-    val contrast: Float = 1.0f,
-    val spreadLimit: Float = 0.40f,
-    val edgeSize: Float = 0.12f,
-    val flickerReduction: Int = 10,
-    val isOledMode: Boolean = false,
-    val detectLetterbox: Boolean = true,
-    val detectPillarbox: Boolean = false,
-    val cropLetterbox: Boolean = false,
-    val fadeStart: Float = 0.15f,
-    val fadeCurve: Float = 35f,
-    val directionTop: Boolean = true,
-    val directionBottom: Boolean = true,
-    val directionLeft: Boolean = true,
-    val directionRight: Boolean = true,
-    val maxFps: Int = 30,
-    val directionalBlur: Boolean = false
+public data class AmbientConfig(
+    public val isEnabled: Boolean = true,
+    public val blur: Float = 30f,
+    public val brightness: Float = 1.0f,
+    public val vibrance: Float = 0.0f,
+    public val contrast: Float = 1.0f,
+    public val spreadLimit: Float = 0.40f,
+    public val edgeSize: Float = 0.12f,
+    public val flickerReduction: Int = 10,
+    public val isOledMode: Boolean = false,
+    public val detectLetterbox: Boolean = true,
+    public val detectPillarbox: Boolean = false,
+    public val cropLetterbox: Boolean = false,
+    public val fadeStart: Float = 0.15f,
+    public val fadeCurve: Float = 35f,
+    public val directionTop: Boolean = true,
+    public val directionBottom: Boolean = true,
+    public val directionLeft: Boolean = true,
+    public val directionRight: Boolean = true,
+    public val maxFps: Int = 30,
+    public val directionalBlur: Boolean = false
 ) : Parcelable {
 
     private constructor(parcel: Parcel) : this(
@@ -82,11 +82,11 @@ data class AmbientConfig(
 
     override fun describeContents(): Int = 0
 
-    companion object {
-        val Default = AmbientConfig()
+    public companion object {
+        public val Default: AmbientConfig = AmbientConfig()
 
         @JvmField
-        val CREATOR: Parcelable.Creator<AmbientConfig> = object : Parcelable.Creator<AmbientConfig> {
+        public val CREATOR: Parcelable.Creator<AmbientConfig> = object : Parcelable.Creator<AmbientConfig> {
             override fun createFromParcel(source: Parcel): AmbientConfig = AmbientConfig(source)
             override fun newArray(size: Int): Array<AmbientConfig?> = arrayOfNulls(size)
         }

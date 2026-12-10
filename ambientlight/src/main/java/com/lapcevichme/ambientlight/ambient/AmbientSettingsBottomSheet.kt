@@ -45,24 +45,24 @@ import kotlinx.coroutines.launch
  * Defaults to authentic YouTube dark mode styling (monochromatic white & neutral grays).
  */
 @Immutable
-data class AmbientSheetColors(
-    val accentColor: Color = Color.White,
-    val containerColor: Color = Color(0xFF1E1E1E),
-    val contentColor: Color = Color.White,
-    val secondaryContentColor: Color = Color(0xFFAAAAAA),
-    val inactiveTrackColor: Color = Color(0x33FFFFFF),
-    val cardBackgroundColor: Color = Color(0x18FFFFFF),
-    val cardBorderColor: Color = Color(0x22FFFFFF),
-    val statusActiveColor: Color = Color(0xFF81C784),
-    val switchCheckedThumbColor: Color = Color(0xFF1E1E1E),
-    val switchCheckedTrackColor: Color = Color.White,
-    val switchCheckedBorderColor: Color = Color.Transparent,
-    val switchUncheckedThumbColor: Color = Color(0xFFAAAAAA),
-    val switchUncheckedTrackColor: Color = Color(0x28FFFFFF),
-    val switchUncheckedBorderColor: Color = Color(0x33FFFFFF)
+public data class AmbientSheetColors(
+    public val accentColor: Color = Color.White,
+    public val containerColor: Color = Color(0xFF1E1E1E),
+    public val contentColor: Color = Color.White,
+    public val secondaryContentColor: Color = Color(0xFFAAAAAA),
+    public val inactiveTrackColor: Color = Color(0x33FFFFFF),
+    public val cardBackgroundColor: Color = Color(0x18FFFFFF),
+    public val cardBorderColor: Color = Color(0x22FFFFFF),
+    public val statusActiveColor: Color = Color(0xFF81C784),
+    public val switchCheckedThumbColor: Color = Color(0xFF1E1E1E),
+    public val switchCheckedTrackColor: Color = Color.White,
+    public val switchCheckedBorderColor: Color = Color.Transparent,
+    public val switchUncheckedThumbColor: Color = Color(0xFFAAAAAA),
+    public val switchUncheckedTrackColor: Color = Color(0x28FFFFFF),
+    public val switchUncheckedBorderColor: Color = Color(0x33FFFFFF)
 ) {
-    companion object {
-        val Default = AmbientSheetColors()
+    public companion object {
+        public val Default: AmbientSheetColors = AmbientSheetColors()
     }
 }
 
@@ -74,7 +74,7 @@ data class AmbientSheetColors(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AmbientSettingsBottomSheet(
+public fun AmbientSettingsBottomSheet(
     state: AmbientLightState,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
@@ -82,6 +82,7 @@ fun AmbientSettingsBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val onConfigChange = remember(state) { { next: AmbientConfig -> state.applyConfig(next) } }
     val onResetDefaults = remember(state) { { state.resetToDefaults() } }
 
@@ -106,7 +107,7 @@ fun AmbientSettingsBottomSheet(
             onClose = {
                 coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                     if (!sheetState.isVisible) {
-                        onDismissRequest()
+                        currentOnDismissRequest()
                     }
                 }
             },
@@ -122,7 +123,7 @@ fun AmbientSettingsBottomSheet(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AmbientSettingsBottomSheet(
+public fun AmbientSettingsBottomSheet(
     config: AmbientConfig,
     onConfigChange: (AmbientConfig) -> Unit,
     onDismissRequest: () -> Unit,
@@ -132,6 +133,7 @@ fun AmbientSettingsBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -154,7 +156,7 @@ fun AmbientSettingsBottomSheet(
             onClose = {
                 coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                     if (!sheetState.isVisible) {
-                        onDismissRequest()
+                        currentOnDismissRequest()
                     }
                 }
             },
@@ -172,7 +174,7 @@ fun AmbientSettingsBottomSheet(
     message = "Use the AmbientConfig or AmbientLightState overload instead."
 )
 @Composable
-fun AmbientSettingsBottomSheet(
+public fun AmbientSettingsBottomSheet(
     onDismissRequest: () -> Unit,
     isEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
@@ -277,7 +279,7 @@ fun AmbientSettingsBottomSheet(
  * Can be hosted inside a BottomSheet, Dialog, or a standalone Settings screen.
  */
 @Composable
-fun AmbientSettingsContent(
+public fun AmbientSettingsContent(
     config: AmbientConfig,
     onConfigChange: (AmbientConfig) -> Unit,
     modifier: Modifier = Modifier,
@@ -371,7 +373,7 @@ fun AmbientSettingsContent(
     message = "Use the AmbientConfig overload instead."
 )
 @Composable
-fun AmbientSettingsContent(
+public fun AmbientSettingsContent(
     isEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     blur: Float,

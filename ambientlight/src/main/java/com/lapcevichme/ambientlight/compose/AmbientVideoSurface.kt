@@ -40,7 +40,7 @@ import com.lapcevichme.ambientlight.player.InterceptingTextureView
  * @param attachKey Optional key (e.g. your player instance) to re-run [onAttach]/[onDetach] when it changes.
  */
 @Composable
-fun AmbientVideoSurface(
+public fun AmbientVideoSurface(
     onAttach: (InterceptingTextureView) -> Unit,
     modifier: Modifier = Modifier,
     onDetach: (InterceptingTextureView) -> Unit = {},
@@ -55,7 +55,7 @@ fun AmbientVideoSurface(
     val currentOnDetach by rememberUpdatedState(onDetach)
 
     if (backdropView != null) {
-        rememberAmbientVideoConnector(
+        AmbientVideoConnector(
             backdropView = backdropView,
             textureView = textureView,
             downsampleWidth = downsampleWidth,
@@ -97,7 +97,7 @@ fun AmbientVideoSurface(
  * @param attachKey Optional key (e.g. your player instance) to re-run [onAttach]/[onDetach] when it changes.
  */
 @Composable
-fun AmbientSurfaceView(
+public fun AmbientSurfaceView(
     onAttach: (SurfaceView) -> Unit,
     modifier: Modifier = Modifier,
     onDetach: (SurfaceView) -> Unit = {},
@@ -112,7 +112,7 @@ fun AmbientSurfaceView(
     val currentOnDetach by rememberUpdatedState(onDetach)
 
     if (backdropView != null) {
-        rememberAmbientSurfaceConnector(
+        AmbientSurfaceConnector(
             backdropView = backdropView,
             surfaceView = surfaceView,
             downsampleWidth = downsampleWidth,

@@ -1,8 +1,5 @@
 package com.lapcevichme.ambientlight.ambient
 
-import android.graphics.Bitmap
-import android.os.Build
-import android.os.SystemClock
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -99,7 +96,6 @@ internal class LetterboxDetector(
         }
     }
 
-    private var pixelBuffer = IntArray(0)
     private var currentBounds = CropBounds()
     private var targetBounds = CropBounds()
 
@@ -140,26 +136,6 @@ internal class LetterboxDetector(
     private var lastDetectionTimeMs = -1L
     private var lastChangeTimeMs = -1L
     private var currentThrottleMs = 0L
-
-    fun detect(bitmap: Bitmap, nowMs: Long = SystemClock.uptimeMillis()): CropBounds {
-        if (bitmap.isRecycled) return currentBounds
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
-            return currentBounds
-        }
-        val width = bitmap.width
-        val height = bitmap.height
-        if (width < MIN_DIMENSION || height < MIN_DIMENSION) return currentBounds
-
-        if (!shouldAnalyze(nowMs)) {
-            return smoothBounds()
-        }
-
-        if (pixelBuffer.size != width * height) {
-            pixelBuffer = IntArray(width * height)
-        }
-        bitmap.getPixels(pixelBuffer, 0, width, 0, 0, width, height)
-        return detectPixels(pixelBuffer, width, height, nowMs)
-    }
 
     private fun shouldAnalyze(nowMs: Long): Boolean =
         lastDetectionTimeMs < 0L ||

@@ -27,7 +27,7 @@ import com.lapcevichme.ambientlight.player.InterceptingTextureView
  * Designed to sit as the root backdrop across the entire viewing page/screen (like watch_while_layout).
  * Projects ambient light outwards from the video coordinates into the surrounding UI and screen edges.
  */
-class AmbientBackdropView @JvmOverloads constructor(
+public class AmbientBackdropView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
@@ -46,10 +46,10 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     private var config: AmbientConfig = AmbientConfig.Default
     private var hasValidFrame = false
-    var framesProcessed: Long = 0
+    public var framesProcessed: Long = 0
         private set
 
-    var isAmbientEnabled: Boolean
+    public var isAmbientEnabled: Boolean
         get() = config.isEnabled
         set(value) {
             applyConfig(config.copy(isEnabled = value))
@@ -58,7 +58,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     /**
      * Spread reach distance: 0.15 = tight aura around video, 0.8+ = deep expansion into UI.
      */
-    var spreadLimit: Float
+    public var spreadLimit: Float
         get() = config.spreadLimit
         set(value) {
             applyConfig(config.copy(spreadLimit = value))
@@ -67,73 +67,73 @@ class AmbientBackdropView @JvmOverloads constructor(
     /**
      * Discrete elevation step thickness (Wessel Kroos edge size): 0.05..0.30.
      */
-    var edgeSize: Float
+    public var edgeSize: Float
         get() = config.edgeSize
         set(value) {
             applyConfig(config.copy(edgeSize = value))
         }
 
-    var brightness: Float
+    public var brightness: Float
         get() = config.brightness
         set(value) {
             applyConfig(config.copy(brightness = value))
         }
 
-    var vibrance: Float
+    public var vibrance: Float
         get() = config.vibrance
         set(value) {
             applyConfig(config.copy(vibrance = value))
         }
 
-    var contrast: Float
+    public var contrast: Float
         get() = config.contrast
         set(value) {
             applyConfig(config.copy(contrast = value))
         }
 
-    var directionTop: Boolean
+    public var directionTop: Boolean
         get() = config.directionTop
         set(value) {
             applyConfig(config.copy(directionTop = value))
         }
 
-    var directionBottom: Boolean
+    public var directionBottom: Boolean
         get() = config.directionBottom
         set(value) {
             applyConfig(config.copy(directionBottom = value))
         }
 
-    var directionLeft: Boolean
+    public var directionLeft: Boolean
         get() = config.directionLeft
         set(value) {
             applyConfig(config.copy(directionLeft = value))
         }
 
-    var directionRight: Boolean
+    public var directionRight: Boolean
         get() = config.directionRight
         set(value) {
             applyConfig(config.copy(directionRight = value))
         }
 
-    var fadeStart: Float
+    public var fadeStart: Float
         get() = config.fadeStart
         set(value) {
             applyConfig(config.copy(fadeStart = value))
         }
 
-    var fadeCurve: Float
+    public var fadeCurve: Float
         get() = config.fadeCurve
         set(value) {
             applyConfig(config.copy(fadeCurve = value))
         }
 
-    var isOledMode: Boolean
+    public var isOledMode: Boolean
         get() = config.isOledMode
         set(value) {
             applyConfig(config.copy(isOledMode = value))
         }
 
-    var isLetterboxDetectionEnabled: Boolean
+    public var isLetterboxDetectionEnabled: Boolean
         get() = config.detectLetterbox
         set(value) {
             applyConfig(config.copy(detectLetterbox = value))
@@ -144,7 +144,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Disabled by default: keeps stylized videos with intentional black sides true to the creator's
      * framing and skips the second axis scan on standard 16:9 / 21:9 content.
      */
-    var isPillarboxDetectionEnabled: Boolean
+    public var isPillarboxDetectionEnabled: Boolean
         get() = config.detectPillarbox
         set(value) {
             applyConfig(config.copy(detectPillarbox = value))
@@ -158,7 +158,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Disabled by default: requires a transparent background behind the video view, may clip
      * hardcoded subtitles rendered inside black bars, and on [SurfaceView] requires API 29+.
      */
-    var isLetterboxCropEnabled: Boolean
+    public var isLetterboxCropEnabled: Boolean
         get() = config.cropLetterbox
         set(value) {
             applyConfig(config.copy(cropLetterbox = value))
@@ -168,7 +168,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Blur strength as in youtube-ambilight: Gaussian sigma = 0.25% of the player height per unit,
      * so the default 30 equals the extension's default and scales with the player size.
      */
-    var blur: Float
+    public var blur: Float
         get() = config.blur
         set(value) {
             applyConfig(config.copy(blur = value))
@@ -178,13 +178,13 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Enables anisotropic directional ray blur (samples along ray depth in AGSL / CPU fallback with
      * lighter transverse smoothing) so bright rays stay crisp against adjacent black areas.
      */
-    var isDirectionalBlurEnabled: Boolean
+    public var isDirectionalBlurEnabled: Boolean
         get() = config.directionalBlur
         set(value) {
             applyConfig(config.copy(directionalBlur = value))
         }
 
-    var flickerReduction: Int
+    public var flickerReduction: Int
         get() = config.flickerReduction
         set(value) {
             applyConfig(config.copy(flickerReduction = value))
@@ -197,13 +197,13 @@ class AmbientBackdropView @JvmOverloads constructor(
      * video frame. For [SurfaceView] (which polls frames asynchronously via [PixelCopy]), `<= 0`
      * falls back to 30 fps.
      */
-    var maxFps: Int
+    public var maxFps: Int
         get() = config.maxFps
         set(value) {
             applyConfig(config.copy(maxFps = value))
         }
 
-    var onDominantColorListener: ((Int) -> Unit)? = null
+    public var onDominantColorListener: ((Int) -> Unit)? = null
 
     // Normalized coordinates of the active video stream within this backdrop [0..1]
     private var videoNormLeft = 0f
@@ -349,11 +349,11 @@ class AmbientBackdropView @JvmOverloads constructor(
         return (safeBlur / 30f).coerceIn(0f, 2f)
     }
 
-    private var appliedBlurRadius = -1f
+    private var appliedBlurRadius = 0f
 
     private fun updateBlurEffect() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        if (!isAmbientEnabled) {
+        if (!isAmbientEnabled || !hasValidFrame) {
             if (appliedBlurRadius != 0f) {
                 appliedBlurRadius = 0f
                 setRenderEffect(null)
@@ -390,7 +390,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     /**
      * Updates the video's layout position on screen to align spatial light projection.
      */
-    fun updateVideoPosition(pixelLeft: Float, pixelTop: Float, pixelRight: Float, pixelBottom: Float) {
+    public fun updateVideoPosition(pixelLeft: Float, pixelTop: Float, pixelRight: Float, pixelBottom: Float) {
         if (hasVideoPosition &&
             pixelLeft == lastPixelLeft &&
             pixelTop == lastPixelTop &&
@@ -433,7 +433,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * tearing down a screen or reassigning the [textureView] to another backdrop.
      */
     @JvmOverloads
-    fun attachTextureView(
+    public fun attachTextureView(
         textureView: InterceptingTextureView,
         downsampleWidth: Int = 128,
         downsampleHeight: Int = 72
@@ -448,7 +448,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * preventing a disposing screen/composable from detaching a newly attached player view.
      */
     @JvmOverloads
-    fun detachTextureView(textureView: InterceptingTextureView? = null) {
+    public fun detachTextureView(textureView: InterceptingTextureView? = null) {
         captureController.detachTextureView(textureView)
     }
 
@@ -464,7 +464,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Capture rate is governed by [maxFps] (falling back to 30 fps when `maxFps <= 0`).
      */
     @JvmOverloads
-    fun attachSurfaceView(
+    public fun attachSurfaceView(
         surfaceView: SurfaceView,
         downsampleWidth: Int = 128,
         downsampleHeight: Int = 72
@@ -480,7 +480,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * preventing a disposing screen/composable from detaching a newly attached player view.
      */
     @JvmOverloads
-    fun detachSurfaceView(surfaceView: SurfaceView? = null) {
+    public fun detachSurfaceView(surfaceView: SurfaceView? = null) {
         captureController.detachSurfaceView(surfaceView)
     }
 
@@ -567,7 +567,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Must be called on the main (UI) thread.
      */
     @MainThread
-    fun processFrame(rawFrame: Bitmap) {
+    public fun processFrame(rawFrame: Bitmap) {
         if (!isAmbientEnabled || rawFrame.isRecycled) return
         val w = rawFrame.width
         val h = rawFrame.height
@@ -603,6 +603,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         }
         captureController.updateTargetCropAndClip(targetCrop)
         val activeCrop = if (isEffectiveFullCropEnabled()) targetCrop else crop
+        val hadValidFrame = hasValidFrame
         val shader = ambientShader
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val smoothed = temporalSmoother.smoothPixels(pixels, w, h, nowMs)
@@ -613,6 +614,9 @@ class AmbientBackdropView @JvmOverloads constructor(
             temporalSmoother.smoothPixelsOnly(pixels, w, h, nowMs)
             processFallbackFrame(activeCrop)
             hasValidFrame = true
+        }
+        if (!hadValidFrame) {
+            updateBlurEffect()
         }
         framesProcessed++
 
@@ -626,11 +630,10 @@ class AmbientBackdropView @JvmOverloads constructor(
         pixels: IntArray,
         width: Int,
         height: Int,
-        crop: CropBounds,
-        immediate: Boolean = false
+        crop: CropBounds
     ) {
         val listener = onDominantColorListener ?: return
-        val newColor = dominantColorTracker.update(pixels, width, height, crop, immediate)
+        val newColor = dominantColorTracker.update(pixels, width, height, crop)
         if (newColor != null) {
             listener.invoke(newColor)
         }
@@ -642,7 +645,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Must be called on the main (UI) thread.
      */
     @MainThread
-    fun reset() {
+    public fun reset() {
         letterboxDetector.reset()
         temporalSmoother.reset()
         val zeroCrop = CropBounds()
@@ -650,6 +653,7 @@ class AmbientBackdropView @JvmOverloads constructor(
         fallbackRenderer.reset()
         dominantColorTracker.reset()
         hasValidFrame = false
+        updateBlurEffect()
         captureController.reset()
         postInvalidateOnAnimation()
     }
@@ -657,7 +661,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     /**
      * Captures all current ambient lighting parameters as an immutable [AmbientConfig] snapshot.
      */
-    fun toConfig(): AmbientConfig = config
+    public fun toConfig(): AmbientConfig = config
 
     private fun normalizeConfig(raw: AmbientConfig): AmbientConfig {
         val clampedFlicker = raw.flickerReduction.coerceIn(0, 100)
@@ -668,7 +672,7 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Applies all parameters from [config] in a single batch with one invalidation pass.
      */
     @MainThread
-    fun applyConfig(config: AmbientConfig) {
+    public fun applyConfig(config: AmbientConfig) {
         val normalized = normalizeConfig(config)
         if (normalized == this.config) return
         val prev = this.config

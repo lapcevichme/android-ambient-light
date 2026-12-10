@@ -83,7 +83,7 @@ fun VideoPlayerScreen(exoPlayer: ExoPlayer) {
 }
 ```
 
-> Use `AmbientSurfaceView` instead of `AmbientVideoSurface` for lower-power `SurfaceView` (`PixelCopy`) playback. For advanced layouts that share a single `TextureView`/`SurfaceView` across screens (e.g. portrait ↔ fullscreen), use the low-level `rememberAmbientVideoConnector` / `rememberAmbientSurfaceConnector` APIs directly.
+> Use `AmbientSurfaceView` instead of `AmbientVideoSurface` for lower-power `SurfaceView` (`PixelCopy`) playback. For advanced layouts that share a single `TextureView`/`SurfaceView` across screens (e.g. portrait ↔ fullscreen), use the low-level `AmbientVideoConnector` / `AmbientSurfaceConnector` APIs directly.
 
 ### 2. Classic Android Views / XML
 

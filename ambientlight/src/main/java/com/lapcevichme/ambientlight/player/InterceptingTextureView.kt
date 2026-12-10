@@ -12,14 +12,14 @@ import android.view.TextureView
  * ExoPlayer's internal ComponentListener discards onSurfaceTextureUpdated.
  * This class wraps any assigned listener to ensure ambient light captures every frame.
  */
-class InterceptingTextureView @JvmOverloads constructor(
+public class InterceptingTextureView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : TextureView(context, attrs, defStyleAttr) {
 
     private var exoListener: SurfaceTextureListener? = null
-    var onFrameUpdatedListener: ((TextureView) -> Unit)? = null
+    public var onFrameUpdatedListener: ((TextureView) -> Unit)? = null
 
     private val wrapper = object : SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
