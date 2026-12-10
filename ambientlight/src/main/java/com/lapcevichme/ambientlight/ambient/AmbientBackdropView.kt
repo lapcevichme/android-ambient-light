@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.os.Parcel
@@ -20,6 +21,8 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.content.withStyledAttributes
 import com.lapcevichme.ambientlight.R
 import com.lapcevichme.ambientlight.player.InterceptingTextureView
+import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * Custom View rendering the dynamic ambient lighting glow.
@@ -349,14 +352,20 @@ public class AmbientBackdropView @JvmOverloads constructor(
         return (safeBlur / 30f).coerceIn(0f, 2f)
     }
 
+    private var blurRenderNode: RenderNode? = null
     private var appliedBlurRadius = 0f
+    private var appliedBlurScale = 1f
+    private var blurNodeWidth = 0
+    private var blurNodeHeight = 0
 
     private fun updateBlurEffect() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         if (!isAmbientEnabled || !hasValidFrame) {
             if (appliedBlurRadius != 0f) {
                 appliedBlurRadius = 0f
-                setRenderEffect(null)
+                appliedBlurScale = 1f
+                blurRenderNode?.setRenderEffect(null)
+                blurRenderNode?.discardDisplayList()
             }
             return
         }
@@ -377,13 +386,32 @@ public class AmbientBackdropView @JvmOverloads constructor(
         } else {
             0f
         }
+        val targetScale = when {
+            targetRadius >= BLUR_QUARTER_SCALE_THRESHOLD -> 0.25f
+            targetRadius > 0f -> 0.5f
+            else -> 1f
+        }
         val sameEnabledState = (targetRadius > 0f) == (appliedBlurRadius > 0f)
-        if (sameEnabledState && kotlin.math.abs(targetRadius - appliedBlurRadius) < 0.5f) return
+        if (sameEnabledState &&
+            targetScale == appliedBlurScale &&
+            abs(targetRadius - appliedBlurRadius) < 0.5f
+        ) {
+            return
+        }
         appliedBlurRadius = targetRadius
+        appliedBlurScale = targetScale
         if (targetRadius > 0f) {
-            setRenderEffect(RenderEffect.createBlurEffect(targetRadius, targetRadius, Shader.TileMode.CLAMP))
+            // Compute blur radius in downscaled RenderNode coordinates so final upscaled sigma matches
+            val clampedSigma = 0.57735f * targetRadius + 0.5f
+            val scaledSigma = clampedSigma * targetScale
+            val scaledRadius = ((scaledSigma - 0.5f) / 0.57735f).coerceAtLeast(0.5f)
+            val node = blurRenderNode ?: RenderNode("AmbientBlur").also { blurRenderNode = it }
+            node.setRenderEffect(
+                RenderEffect.createBlurEffect(scaledRadius, scaledRadius, Shader.TileMode.CLAMP)
+            )
         } else {
-            setRenderEffect(null)
+            blurRenderNode?.setRenderEffect(null)
+            blurRenderNode?.discardDisplayList()
         }
     }
 
@@ -491,6 +519,9 @@ public class AmbientBackdropView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         captureController.onDetachedFromWindow()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            blurRenderNode?.discardDisplayList()
+        }
         super.onDetachedFromWindow()
     }
 
@@ -511,7 +542,6 @@ public class AmbientBackdropView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0) {
-            ambientShader?.updateResolution(w.toFloat(), h.toFloat())
             updateBlurEffect()
             if (hasVideoPosition) {
                 updateVideoPosition(lastPixelLeft, lastPixelTop, lastPixelRight, lastPixelBottom)
@@ -808,37 +838,93 @@ public class AmbientBackdropView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!isAmbientEnabled || !hasValidFrame) return
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0) return
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            canvas.isHardwareAccelerated &&
+            appliedBlurRadius > 0f
+        ) {
+            val node = blurRenderNode
+            if (node != null) {
+                val scale = appliedBlurScale
+                val nodeW = ceil(w * scale).toInt().coerceAtLeast(1)
+                val nodeH = ceil(h * scale).toInt().coerceAtLeast(1)
+                if (nodeW != blurNodeWidth || nodeH != blurNodeHeight) {
+                    blurNodeWidth = nodeW
+                    blurNodeHeight = nodeH
+                    node.setPosition(0, 0, nodeW, nodeH)
+                }
+                val scaleX = nodeW.toFloat() / w
+                val scaleY = nodeH.toFloat() / h
+                val recordingCanvas = node.beginRecording(nodeW, nodeH)
+                try {
+                    drawAmbientContent(recordingCanvas, nodeW, nodeH, scaleX, scaleY)
+                } finally {
+                    node.endRecording()
+                }
+                val saveCount = canvas.save()
+                canvas.scale(w.toFloat() / nodeW, h.toFloat() / nodeH)
+                canvas.drawRenderNode(node)
+                canvas.restoreToCount(saveCount)
+                return
+            }
+        }
+
+        drawAmbientContent(canvas, w, h, scaleX = 1f, scaleY = 1f)
+    }
+
+    private fun drawAmbientContent(
+        canvas: Canvas,
+        targetWidth: Int,
+        targetHeight: Int,
+        scaleX: Float,
+        scaleY: Float
+    ) {
         val shader = ambientShader
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (!spreadLimit.isFinite() || spreadLimit <= 0f) return
+            shader.updateResolution(targetWidth.toFloat(), targetHeight.toFloat())
             if (hasVideoPosition) {
-                val left = (glowBoundsRect.left - 2f).coerceIn(0f, width.toFloat())
-                val top = (glowBoundsRect.top - 2f).coerceIn(0f, height.toFloat())
-                val right = (glowBoundsRect.right + 2f).coerceIn(0f, width.toFloat())
-                val bottom = (glowBoundsRect.bottom + 2f).coerceIn(0f, height.toFloat())
+                val left = (glowBoundsRect.left * scaleX - 2f).coerceIn(0f, targetWidth.toFloat())
+                val top = (glowBoundsRect.top * scaleY - 2f).coerceIn(0f, targetHeight.toFloat())
+                val right = (glowBoundsRect.right * scaleX + 2f).coerceIn(0f, targetWidth.toFloat())
+                val bottom = (glowBoundsRect.bottom * scaleY + 2f).coerceIn(0f, targetHeight.toFloat())
                 if (right > left && bottom > top) {
                     canvas.drawRect(left, top, right, bottom, shaderPaint)
                 }
             } else {
-                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shaderPaint)
+                canvas.drawRect(0f, 0f, targetWidth.toFloat(), targetHeight.toFloat(), shaderPaint)
             }
         } else {
-            fallbackRenderer.draw(
-                canvas = canvas,
-                glowBounds = glowBoundsRect,
-                hasVideoPosition = hasVideoPosition,
-                playerLeft = lastPixelLeft,
-                playerTop = lastPixelTop,
-                playerRight = lastPixelRight,
-                playerBottom = lastPixelBottom,
-                framePixels = temporalSmoother.lastSmoothedPixels,
-                frameWidth = temporalSmoother.lastWidth,
-                frameHeight = temporalSmoother.lastHeight,
-                config = config,
-                directionalBlurStrength = directionalBlurStrength(),
-                isFullCropEnabled = isEffectiveFullCropEnabled()
-            )
+            val needsScale = scaleX != 1f || scaleY != 1f
+            val saveCount = if (needsScale) {
+                canvas.save().also { canvas.scale(scaleX, scaleY) }
+            } else {
+                0
+            }
+            try {
+                fallbackRenderer.draw(
+                    canvas = canvas,
+                    glowBounds = glowBoundsRect,
+                    hasVideoPosition = hasVideoPosition,
+                    playerLeft = lastPixelLeft,
+                    playerTop = lastPixelTop,
+                    playerRight = lastPixelRight,
+                    playerBottom = lastPixelBottom,
+                    framePixels = temporalSmoother.lastSmoothedPixels,
+                    frameWidth = temporalSmoother.lastWidth,
+                    frameHeight = temporalSmoother.lastHeight,
+                    config = config,
+                    directionalBlurStrength = directionalBlurStrength(),
+                    isFullCropEnabled = isEffectiveFullCropEnabled()
+                )
+            } finally {
+                if (needsScale) {
+                    canvas.restoreToCount(saveCount)
+                }
+            }
         }
     }
 
@@ -868,6 +954,7 @@ public class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private companion object {
-        const val MAX_BLUR_RADIUS = 500f
+        const val MAX_BLUR_RADIUS = 200f
+        const val BLUR_QUARTER_SCALE_THRESHOLD = 8f
     }
 }

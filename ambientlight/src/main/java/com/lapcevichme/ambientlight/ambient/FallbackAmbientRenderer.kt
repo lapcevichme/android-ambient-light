@@ -479,13 +479,20 @@ internal class FallbackAmbientRenderer(
             val ab = (b ushr 24) and 0xFF
             val outA = aa + (ab - aa) * t
             if (outA < 0.5f) return 0
-            fun ch(shift: Int): Int {
-                val ca = (a ushr shift) and 0xFF
-                val cb = (b ushr shift) and 0xFF
-                val pm = ca * aa + (cb * ab - ca * aa) * t
-                return (pm / outA + 0.5f).toInt().coerceIn(0, 255) shl shift
-            }
-            return ((outA + 0.5f).toInt().coerceIn(0, 255) shl 24) or ch(16) or ch(8) or ch(0)
+            val invOutA = 1f / outA
+            val ra = ((a ushr 16) and 0xFF) * aa
+            val ga = ((a ushr 8) and 0xFF) * aa
+            val ba = (a and 0xFF) * aa
+            val rb = ((b ushr 16) and 0xFF) * ab
+            val gb = ((b ushr 8) and 0xFF) * ab
+            val bb = (b and 0xFF) * ab
+            val outR = ((ra + (rb - ra) * t) * invOutA + 0.5f).toInt().coerceIn(0, 255)
+            val outG = ((ga + (gb - ga) * t) * invOutA + 0.5f).toInt().coerceIn(0, 255)
+            val outB = ((ba + (bb - ba) * t) * invOutA + 0.5f).toInt().coerceIn(0, 255)
+            return ((outA + 0.5f).toInt().coerceIn(0, 255) shl 24) or
+                (outR shl 16) or
+                (outG shl 8) or
+                outB
         }
 
         fun fastBoxBlur(pixels: IntArray, temp: IntArray, w: Int, h: Int) {

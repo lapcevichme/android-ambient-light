@@ -257,6 +257,8 @@ internal class AmbientShader : AmbientShaderDelegate {
     val runtimeShader = RuntimeShader(shaderSource)
     override val shader: Shader get() = runtimeShader
 
+    private var lastResWidth = Float.NaN
+    private var lastResHeight = Float.NaN
     private var lastTexWidth = -1
     private var lastTexHeight = -1
     private var lastCrop: CropBounds? = null
@@ -282,6 +284,9 @@ internal class AmbientShader : AmbientShaderDelegate {
     }
 
     override fun updateResolution(width: Float, height: Float) {
+        if (width == lastResWidth && height == lastResHeight) return
+        lastResWidth = width
+        lastResHeight = height
         runtimeShader.setFloatUniform("uResolution", width, height)
     }
 
