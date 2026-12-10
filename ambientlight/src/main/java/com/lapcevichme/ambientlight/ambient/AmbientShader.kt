@@ -174,9 +174,10 @@ internal class AmbientShader : AmbientShaderDelegate {
                 return half4(0.0);
             }
 
-            // Step size and reach stay relative to the full player (Kroos' ratio)
-            float stepPx = max(uEdgeSize * max(playerHalfPx.x, playerHalfPx.y), 1.0);
-            float maxDistPx = max(uSpreadLimit * 2.2 * playerHalfPx.x, 1.0);
+            // Step size and reach stay relative to the full player's major axis (keeps 16:9 identical and fixes 9:16)
+            float playerMajorHalfPx = max(playerHalfPx.x, playerHalfPx.y);
+            float stepPx = max(uEdgeSize * playerMajorHalfPx, 1.0);
+            float maxDistPx = max(uSpreadLimit * 2.2 * playerMajorHalfPx, 1.0);
 
             // Early exit 2: fragment lies beyond maxDistPx from the uncropped player bounds
             float2 edgePx = abs(relPx) - playerHalfPx;

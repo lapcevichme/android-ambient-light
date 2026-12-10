@@ -63,7 +63,17 @@ internal class TemporalSmoother(
             "Invalid frame dimensions (${width}x$height) for pixel buffer of size ${inputPixels.size}"
         }
 
-        smoothPixelsOnly(inputPixels, width, height, frameTimeMs)
+        val sourcePixels = if (flickerReductionPercent <= 0) {
+            // Bypass previousPixels copy when temporal smoothing is disabled
+            hasPrevious = false
+            lastFrameTimeMs = frameTimeMs
+            lastWidth = 0
+            lastHeight = 0
+            inputPixels
+        } else {
+            smoothPixelsOnly(inputPixels, width, height, frameTimeMs)
+            previousPixels
+        }
 
         val firstBuffer = smoothedBuffers[0]
         if (firstBuffer == null || firstBuffer.width != width || firstBuffer.height != height) {
@@ -74,7 +84,7 @@ internal class TemporalSmoother(
         val currentSmoothed = smoothedBuffers[bufferIndex]!!
         bufferIndex = bufferIndex xor 1
 
-        currentSmoothed.setPixels(previousPixels, 0, width, 0, 0, width, height)
+        currentSmoothed.setPixels(sourcePixels, 0, width, 0, 0, width, height)
         return currentSmoothed
     }
 
@@ -183,6 +193,17 @@ internal class TemporalSmoother(
     }
 
     fun reset() {
+        hasPrevious = false
+        lastWidth = 0
+        lastHeight = 0
+    }
+
+    fun releaseBuffers() {
+        smoothedBuffers[0] = null
+        smoothedBuffers[1] = null
+        bufferIndex = 0
+        previousPixels = IntArray(0)
+        currentPixels = IntArray(0)
         hasPrevious = false
         lastWidth = 0
         lastHeight = 0

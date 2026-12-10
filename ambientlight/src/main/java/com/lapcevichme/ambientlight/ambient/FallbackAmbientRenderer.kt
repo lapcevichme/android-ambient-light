@@ -60,6 +60,14 @@ internal class FallbackAmbientRenderer(
         displayBuffer = null
     }
 
+    fun releaseBuffers() {
+        buffers[0] = null
+        buffers[1] = null
+        bufferIndex = 0
+        displayBuffer = null
+        bufferDirty = false
+    }
+
     fun draw(
         canvas: Canvas,
         glowBounds: RectF,
@@ -279,8 +287,9 @@ internal class FallbackAmbientRenderer(
             } else {
                 0f
             }
-            val maxDistPx = (safeSpread * 2.2f * playerHalfW).coerceAtLeast(1f)
-            val stepPx = (safeEdgeSize * maxOf(playerHalfW, playerHalfH)).coerceAtLeast(1f)
+            val playerMajorHalf = maxOf(playerHalfW, playerHalfH)
+            val maxDistPx = (safeSpread * 2.2f * playerMajorHalf).coerceAtLeast(1f)
+            val stepPx = (safeEdgeSize * playerMajorHalf).coerceAtLeast(1f)
             val oledMode = config.isOledMode
 
             for (by in 0 until bh) {

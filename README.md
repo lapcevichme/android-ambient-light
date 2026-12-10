@@ -18,7 +18,7 @@ An ambient light glow effect library for Android video players. Powered by **AGS
 
 * **Perimeter Ray-Casting**: Samples video borders to project ambient light and rays outward from the edges of the player.
 
-* **Zero-Allocation Frame Loop**: Reuses a single preallocated `128x72` bitmap buffer for frame capture to avoid garbage collection churn during playback.
+* **Zero-Allocation Frame Buffers**: Reuses preallocated `128x72` bitmap and pixel buffers for frame capture to avoid garbage collection churn during playback.
 
 * **Letterbox & Pillarbox Detection**: Automatically detects and crops out black bars (21:9, 4:3, etc.) in real time so the glow originates from actual video frames.
 

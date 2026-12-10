@@ -111,7 +111,7 @@ internal class LetterboxDetector(
     private val horizontalState = AxisState()
     private val verticalState = AxisState()
 
-    // Reusable scratch buffers (zero per-frame allocations in hot loops)
+    // Reusable scratch buffers (zero allocations in pixel-level hot loops)
     private val scanlinesX = IntArray(SCANLINES_AMOUNT)
     private var sampleR = IntArray(MAX_COLOR_SAMPLES)
     private var sampleG = IntArray(MAX_COLOR_SAMPLES)
@@ -1134,8 +1134,8 @@ internal class LetterboxDetector(
         }
 
         history.add(newEntry)
-        if (history.size > historySize) {
-            history.subList(0, history.size - historySize).clear()
+        while (history.size > historySize) {
+            history.removeAt(0)
         }
 
         if (ignoreRecurringLower || resolved == null) return null

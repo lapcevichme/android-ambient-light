@@ -104,6 +104,7 @@ internal class VideoCaptureController(
         if (hostView.isAttachedToWindow) {
             registerAttachedListeners(overwriteExisting = true)
             syncAttachedVideoCoordinates()
+            captureAttachedFrame()
             hostView.post(syncCoordinatesRunnable)
         }
     }
@@ -152,6 +153,7 @@ internal class VideoCaptureController(
         if (attachedVideoViewRef?.get() != null) {
             registerAttachedListeners(overwriteExisting = pendingOverwriteExisting)
             syncAttachedVideoCoordinates()
+            captureAttachedFrame()
             // One-shot post handles re-attach where local bounds did not change inside a moved parent
             hostView.post(syncCoordinatesRunnable)
         }
@@ -172,6 +174,7 @@ internal class VideoCaptureController(
         syncPreDrawListener()
         if (isVisible) {
             applyVideoClipBounds(lastAppliedTargetCrop)
+            captureAttachedFrame()
             startSurfaceCopyLoop(immediate = true)
         } else {
             clearVideoClipBounds()

@@ -519,6 +519,11 @@ public class AmbientBackdropView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         captureController.onDetachedFromWindow()
+        temporalSmoother.releaseBuffers()
+        fallbackRenderer.releaseBuffers()
+        rawFramePixels = IntArray(0)
+        hasValidFrame = false
+        updateBlurEffect()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             blurRenderNode?.discardDisplayList()
         }
@@ -563,9 +568,10 @@ public class AmbientBackdropView @JvmOverloads constructor(
             return
         }
 
-        // Same physical reach on every side as the AGSL falloff (spreadLimit * 2.2 * half video width)
+        // Same physical reach on every side as the AGSL falloff (spreadLimit * 2.2 * major half-dimension)
         val vWidth = (lastPixelRight - lastPixelLeft).coerceAtLeast(1f)
-        val reach = vWidth * 1.1f * safeSpread
+        val vHeight = (lastPixelBottom - lastPixelTop).coerceAtLeast(1f)
+        val reach = maxOf(vWidth, vHeight) * 1.1f * safeSpread
 
         val left = if (directionLeft) lastPixelLeft - reach else lastPixelLeft
         val top = if (directionTop) lastPixelTop - reach else lastPixelTop
@@ -651,7 +657,15 @@ public class AmbientBackdropView @JvmOverloads constructor(
         framesProcessed++
 
         // Extract average ambient color for UI elevation shadow tints
-        computeAverageColor(temporalSmoother.lastSmoothedPixels, w, h, activeCrop)
+        val colorSourcePixels = if (shader != null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            flickerReduction <= 0
+        ) {
+            pixels
+        } else {
+            temporalSmoother.lastSmoothedPixels
+        }
+        computeAverageColor(colorSourcePixels, w, h, activeCrop)
 
         postInvalidateOnAnimation()
     }
