@@ -14,31 +14,22 @@ class FallbackAmbientRendererTest {
     private fun green(c: Int): Int = (c ushr 8) and 0xFF
     private fun blue(c: Int): Int = c and 0xFF
 
-    private fun defaultParams(
+    private fun defaultConfig(
         blur: Float = 0f,
-        isDirectionalBlurEnabled: Boolean = false,
-        directionalBlurStrength: Float = 0f,
-        isFullCropEnabled: Boolean = false,
+        directionalBlur: Boolean = false,
+        isOledMode: Boolean = false,
         directionTop: Boolean = true,
         directionRight: Boolean = true,
         directionBottom: Boolean = true,
         directionLeft: Boolean = true
-    ) = FallbackAmbientRenderer.RenderParams(
-        spreadLimit = 0.40f,
-        edgeSize = 0.12f,
-        fadeStart = 0.15f,
-        fadeCurve = 35f,
+    ) = AmbientConfig(
         blur = blur,
-        directionalBlurStrength = directionalBlurStrength,
-        isDirectionalBlurEnabled = isDirectionalBlurEnabled,
-        isFullCropEnabled = isFullCropEnabled,
+        directionalBlur = directionalBlur,
+        isOledMode = isOledMode,
         directionTop = directionTop,
         directionRight = directionRight,
         directionBottom = directionBottom,
-        directionLeft = directionLeft,
-        contrast = 1.0f,
-        vibrance = 0.0f,
-        brightness = 1.0f
+        directionLeft = directionLeft
     )
 
     @Test
@@ -111,7 +102,7 @@ class FallbackAmbientRendererTest {
             playerRight = 120f,
             playerBottom = 120f,
             crop = CropBounds(),
-            params = defaultParams(directionTop = false, directionBottom = true),
+            config = defaultConfig(directionTop = false, directionBottom = true),
             hasRenderEffectBlur = false
         )
 
@@ -192,7 +183,8 @@ class FallbackAmbientRendererTest {
             playerRight = 140f,
             playerBottom = 140f,
             crop = CropBounds(top = 0.25f, bottom = 0.25f),
-            params = defaultParams(isFullCropEnabled = true),
+            config = defaultConfig(),
+            isFullCropEnabled = true,
             hasRenderEffectBlur = false
         )
 
@@ -234,7 +226,7 @@ class FallbackAmbientRendererTest {
             playerRight = 120f,
             playerBottom = 120f,
             crop = CropBounds(),
-            params = defaultParams().apply { isOledMode = true },
+            config = defaultConfig(isOledMode = true),
             hasRenderEffectBlur = false
         )
 
@@ -258,13 +250,12 @@ class FallbackAmbientRendererTest {
         val out = IntArray(bw * bh)
         val tmp = IntArray(bw * bh)
 
-        val badParams = FallbackAmbientRenderer.RenderParams(
+        val badConfig = AmbientConfig(
             spreadLimit = Float.NaN,
             edgeSize = Float.NaN,
             fadeStart = Float.NaN,
             fadeCurve = Float.POSITIVE_INFINITY,
-            blur = Float.NaN,
-            directionalBlurStrength = Float.NaN
+            blur = Float.NaN
         )
 
         assertEquals(0, FallbackAmbientRenderer.computeBlurPasses(Float.NaN, false, hasRenderEffectBlur = false))
@@ -285,7 +276,8 @@ class FallbackAmbientRendererTest {
             playerRight = 120f,
             playerBottom = 120f,
             crop = CropBounds(),
-            params = badParams,
+            config = badConfig,
+            directionalBlurStrength = Float.NaN,
             hasRenderEffectBlur = false
         )
 

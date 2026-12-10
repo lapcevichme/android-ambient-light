@@ -37,7 +37,6 @@ class AmbientBackdropView @JvmOverloads constructor(
     private val temporalSmoother = TemporalSmoother()
     private val dominantColorTracker = DominantColorTracker()
     private val fallbackRenderer = FallbackAmbientRenderer()
-    private val fallbackRenderParams = FallbackAmbientRenderer.RenderParams()
     private lateinit var captureController: VideoCaptureController
     private var ambientShader: AmbientShaderDelegate? = null
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -45,171 +44,99 @@ class AmbientBackdropView @JvmOverloads constructor(
     private val glowBoundsRect = RectF()
     private var rawFramePixels = IntArray(0)
 
+    private var config: AmbientConfig = AmbientConfig.Default
     private var hasValidFrame = false
     var framesProcessed: Long = 0
         private set
 
-    var isAmbientEnabled: Boolean = true
+    var isAmbientEnabled: Boolean
+        get() = config.isEnabled
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            captureController.syncPreDrawListener()
-            ambientShader?.updateFullCrop(isEffectiveFullCropEnabled())
-            if (value) {
-                captureController.applyVideoClipBounds()
-                captureController.captureAttachedFrame()
-                captureController.startSurfaceCopyLoop(immediate = true)
-            } else {
-                captureController.stopSurfaceCopyLoop()
-                captureController.clearVideoClipBounds()
-            }
-            updateBlurEffect()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(isEnabled = value))
         }
 
     /**
      * Spread reach distance: 0.15 = tight aura around video, 0.8+ = deep expansion into UI.
      */
-    var spreadLimit: Float = 0.40f
+    var spreadLimit: Float
+        get() = config.spreadLimit
         set(value) {
-            if (field == value) return
-            field = value
-            ambientShader?.updateSpreadLimit(value)
-            if (suppressUpdates) return
-            updateGlowBounds()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(spreadLimit = value))
         }
 
     /**
      * Discrete elevation step thickness (Wessel Kroos edge size): 0.05..0.30.
      */
-    var edgeSize: Float = 0.12f
+    var edgeSize: Float
+        get() = config.edgeSize
         set(value) {
-            if (field == value) return
-            field = value
-            ambientShader?.updateEdgeSize(value)
-            if (suppressUpdates) return
-            refreshFallbackBuffer()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(edgeSize = value))
         }
 
-    var brightness: Float = 1.0f
+    var brightness: Float
+        get() = config.brightness
         set(value) {
-            if (field == value) return
-            field = value
-            ambientShader?.updateBrightness(value)
-            if (suppressUpdates) return
-            updateFallbackColorMatrix()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(brightness = value))
         }
 
-    var vibrance: Float = 0.0f
+    var vibrance: Float
+        get() = config.vibrance
         set(value) {
-            if (field == value) return
-            field = value
-            ambientShader?.updateVibrance(value)
-            if (suppressUpdates) return
-            updateFallbackColorMatrix()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(vibrance = value))
         }
 
-    var contrast: Float = 1.0f
+    var contrast: Float
+        get() = config.contrast
         set(value) {
-            if (field == value) return
-            field = value
-            ambientShader?.updateContrast(value)
-            if (suppressUpdates) return
-            updateFallbackColorMatrix()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(contrast = value))
         }
 
-    var directionTop: Boolean = true
+    var directionTop: Boolean
+        get() = config.directionTop
         set(value) {
-            if (field == value) return
-            field = value
-            syncDirections()
+            applyConfig(config.copy(directionTop = value))
         }
 
-    var directionBottom: Boolean = true
+    var directionBottom: Boolean
+        get() = config.directionBottom
         set(value) {
-            if (field == value) return
-            field = value
-            syncDirections()
+            applyConfig(config.copy(directionBottom = value))
         }
 
-    var directionLeft: Boolean = true
+    var directionLeft: Boolean
+        get() = config.directionLeft
         set(value) {
-            if (field == value) return
-            field = value
-            syncDirections()
+            applyConfig(config.copy(directionLeft = value))
         }
 
-    var directionRight: Boolean = true
+    var directionRight: Boolean
+        get() = config.directionRight
         set(value) {
-            if (field == value) return
-            field = value
-            syncDirections()
+            applyConfig(config.copy(directionRight = value))
         }
 
-    private fun syncDirections() {
-        if (suppressUpdates) return
-        ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
-        updateGlowBounds()
-        postInvalidateOnAnimation()
-    }
-
-    var fadeStart: Float = 0.15f
+    var fadeStart: Float
+        get() = config.fadeStart
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
-            refreshFallbackBuffer()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(fadeStart = value))
         }
 
-    var fadeCurve: Float = 35f
+    var fadeCurve: Float
+        get() = config.fadeCurve
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
-            refreshFallbackBuffer()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(fadeCurve = value))
         }
 
-    var isOledMode: Boolean = false
+    var isOledMode: Boolean
+        get() = config.isOledMode
         set(value) {
-            if (field == value) return
-            field = value
-            ambientShader?.updateOledMode(value)
-            if (suppressUpdates) return
-            refreshFallbackBuffer()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(isOledMode = value))
         }
 
-    var isLetterboxDetectionEnabled: Boolean = true
+    var isLetterboxDetectionEnabled: Boolean
+        get() = config.detectLetterbox
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            val effectiveFullCrop = isEffectiveFullCropEnabled()
-            ambientShader?.updateFullCrop(effectiveFullCrop)
-            if (!value) {
-                letterboxDetector.resetHorizontal()
-                val targetCrop = letterboxDetector.targetCropBounds
-                val activeCrop = if (effectiveFullCrop) targetCrop else letterboxDetector.currentCropBounds
-                ambientShader?.updateCrop(activeCrop)
-                fallbackRenderer.updateCrop(activeCrop)
-                captureController.updateTargetCropAndClip(targetCrop)
-                refreshFallbackBuffer()
-            } else {
-                letterboxDetector.invalidateThrottle()
-                captureController.captureAttachedFrame()
-                captureController.startSurfaceCopyLoop(immediate = true)
-            }
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(detectLetterbox = value))
         }
 
     /**
@@ -217,27 +144,10 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Disabled by default: keeps stylized videos with intentional black sides true to the creator's
      * framing and skips the second axis scan on standard 16:9 / 21:9 content.
      */
-    var isPillarboxDetectionEnabled: Boolean = false
+    var isPillarboxDetectionEnabled: Boolean
+        get() = config.detectPillarbox
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            val effectiveFullCrop = isEffectiveFullCropEnabled()
-            ambientShader?.updateFullCrop(effectiveFullCrop)
-            if (!value) {
-                letterboxDetector.resetVertical()
-                val targetCrop = letterboxDetector.targetCropBounds
-                val activeCrop = if (effectiveFullCrop) targetCrop else letterboxDetector.currentCropBounds
-                ambientShader?.updateCrop(activeCrop)
-                fallbackRenderer.updateCrop(activeCrop)
-                captureController.updateTargetCropAndClip(targetCrop)
-                refreshFallbackBuffer()
-            } else {
-                letterboxDetector.invalidateThrottle()
-                captureController.captureAttachedFrame()
-                captureController.startSurfaceCopyLoop(immediate = true)
-            }
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(detectPillarbox = value))
         }
 
     /**
@@ -248,66 +158,36 @@ class AmbientBackdropView @JvmOverloads constructor(
      * Disabled by default: requires a transparent background behind the video view, may clip
      * hardcoded subtitles rendered inside black bars, and on [SurfaceView] requires API 29+.
      */
-    var isLetterboxCropEnabled: Boolean = false
+    var isLetterboxCropEnabled: Boolean
+        get() = config.cropLetterbox
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            val effectiveFullCrop = isEffectiveFullCropEnabled()
-            ambientShader?.updateFullCrop(effectiveFullCrop)
-            if (effectiveFullCrop) {
-                val targetCrop = letterboxDetector.targetCropBounds
-                ambientShader?.updateCrop(targetCrop)
-                fallbackRenderer.updateCrop(targetCrop)
-                captureController.updateTargetCropAndClip(targetCrop)
-            } else {
-                val activeCrop = letterboxDetector.currentCropBounds
-                ambientShader?.updateCrop(activeCrop)
-                fallbackRenderer.updateCrop(activeCrop)
-                captureController.clearVideoClipBounds()
-            }
-            refreshFallbackBuffer()
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(cropLetterbox = value))
         }
 
     /**
      * Blur strength as in youtube-ambilight: Gaussian sigma = 0.25% of the player height per unit,
      * so the default 30 equals the extension's default and scales with the player size.
      */
-    var blur: Float = 30f
+    var blur: Float
+        get() = config.blur
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            ambientShader?.updateDirectionalBlur(directionalBlurStrength())
-            updateBlurEffect()
-            if (ambientShader == null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isDirectionalBlurEnabled)) {
-                refreshFallbackBuffer()
-            }
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(blur = value))
         }
 
     /**
      * Enables anisotropic directional ray blur (samples along ray depth in AGSL / CPU fallback with
      * lighter transverse smoothing) so bright rays stay crisp against adjacent black areas.
      */
-    var isDirectionalBlurEnabled: Boolean = false
+    var isDirectionalBlurEnabled: Boolean
+        get() = config.directionalBlur
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            ambientShader?.updateDirectionalBlur(directionalBlurStrength())
-            updateBlurEffect()
-            if (ambientShader == null) {
-                refreshFallbackBuffer()
-            }
-            postInvalidateOnAnimation()
+            applyConfig(config.copy(directionalBlur = value))
         }
 
     var flickerReduction: Int
-        get() = temporalSmoother.flickerReductionPercent
+        get() = config.flickerReduction
         set(value) {
-            temporalSmoother.flickerReductionPercent = value.coerceIn(0, 100)
+            applyConfig(config.copy(flickerReduction = value))
         }
 
     /**
@@ -317,12 +197,10 @@ class AmbientBackdropView @JvmOverloads constructor(
      * video frame. For [SurfaceView] (which polls frames asynchronously via [PixelCopy]), `<= 0`
      * falls back to 30 fps.
      */
-    var maxFps: Int = 30
+    var maxFps: Int
+        get() = config.maxFps
         set(value) {
-            if (field == value) return
-            field = value
-            if (suppressUpdates) return
-            captureController.onMaxFpsChanged()
+            applyConfig(config.copy(maxFps = value))
         }
 
     var onDominantColorListener: ((Int) -> Unit)? = null
@@ -341,8 +219,6 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var lastPositionBackdropWidth = -1
     private var lastPositionBackdropHeight = -1
 
-    private var suppressUpdates = false
-
     init {
         captureController = VideoCaptureController(
             hostView = this,
@@ -359,46 +235,62 @@ class AmbientBackdropView @JvmOverloads constructor(
         )
         setWillNotDraw(false)
         if (attrs != null) {
-            suppressUpdates = true
-            try {
-                context.withStyledAttributes(attrs, R.styleable.AmbientBackdropView, defStyleAttr, 0) {
-                    isAmbientEnabled = getBoolean(R.styleable.AmbientBackdropView_ambientEnabled, isAmbientEnabled)
-                    blur = getFloat(R.styleable.AmbientBackdropView_ambientBlur, blur)
-                    brightness = getFloat(R.styleable.AmbientBackdropView_ambientBrightness, brightness)
-                    vibrance = getFloat(R.styleable.AmbientBackdropView_ambientVibrance, vibrance)
-                    contrast = getFloat(R.styleable.AmbientBackdropView_ambientContrast, contrast)
-                    spreadLimit = getFloat(R.styleable.AmbientBackdropView_ambientSpreadLimit, spreadLimit)
-                    edgeSize = getFloat(R.styleable.AmbientBackdropView_ambientEdgeSize, edgeSize)
-                    flickerReduction = getInt(R.styleable.AmbientBackdropView_ambientFlickerReduction, flickerReduction)
-                    isOledMode = getBoolean(R.styleable.AmbientBackdropView_ambientOledMode, isOledMode)
-                    isLetterboxDetectionEnabled = getBoolean(
-                        R.styleable.AmbientBackdropView_ambientDetectLetterbox,
-                        isLetterboxDetectionEnabled
+            val defaults = AmbientConfig.Default
+            context.withStyledAttributes(attrs, R.styleable.AmbientBackdropView, defStyleAttr, 0) {
+                config = normalizeConfig(
+                    AmbientConfig(
+                        isEnabled = getBoolean(R.styleable.AmbientBackdropView_ambientEnabled, defaults.isEnabled),
+                        blur = getFloat(R.styleable.AmbientBackdropView_ambientBlur, defaults.blur),
+                        brightness = getFloat(R.styleable.AmbientBackdropView_ambientBrightness, defaults.brightness),
+                        vibrance = getFloat(R.styleable.AmbientBackdropView_ambientVibrance, defaults.vibrance),
+                        contrast = getFloat(R.styleable.AmbientBackdropView_ambientContrast, defaults.contrast),
+                        spreadLimit = getFloat(R.styleable.AmbientBackdropView_ambientSpreadLimit, defaults.spreadLimit),
+                        edgeSize = getFloat(R.styleable.AmbientBackdropView_ambientEdgeSize, defaults.edgeSize),
+                        flickerReduction = getInt(
+                            R.styleable.AmbientBackdropView_ambientFlickerReduction,
+                            defaults.flickerReduction
+                        ),
+                        isOledMode = getBoolean(R.styleable.AmbientBackdropView_ambientOledMode, defaults.isOledMode),
+                        detectLetterbox = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientDetectLetterbox,
+                            defaults.detectLetterbox
+                        ),
+                        detectPillarbox = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientDetectPillarbox,
+                            defaults.detectPillarbox
+                        ),
+                        cropLetterbox = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientCropLetterbox,
+                            defaults.cropLetterbox
+                        ),
+                        fadeStart = getFloat(R.styleable.AmbientBackdropView_ambientFadeStart, defaults.fadeStart),
+                        fadeCurve = getFloat(R.styleable.AmbientBackdropView_ambientFadeCurve, defaults.fadeCurve),
+                        directionTop = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientDirectionTop,
+                            defaults.directionTop
+                        ),
+                        directionBottom = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientDirectionBottom,
+                            defaults.directionBottom
+                        ),
+                        directionLeft = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientDirectionLeft,
+                            defaults.directionLeft
+                        ),
+                        directionRight = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientDirectionRight,
+                            defaults.directionRight
+                        ),
+                        maxFps = getInt(R.styleable.AmbientBackdropView_ambientMaxFps, defaults.maxFps),
+                        directionalBlur = getBoolean(
+                            R.styleable.AmbientBackdropView_ambientDirectionalBlur,
+                            defaults.directionalBlur
+                        )
                     )
-                    isPillarboxDetectionEnabled = getBoolean(
-                        R.styleable.AmbientBackdropView_ambientDetectPillarbox,
-                        isPillarboxDetectionEnabled
-                    )
-                    isLetterboxCropEnabled = getBoolean(
-                        R.styleable.AmbientBackdropView_ambientCropLetterbox,
-                        isLetterboxCropEnabled
-                    )
-                    fadeStart = getFloat(R.styleable.AmbientBackdropView_ambientFadeStart, fadeStart)
-                    fadeCurve = getFloat(R.styleable.AmbientBackdropView_ambientFadeCurve, fadeCurve)
-                    directionTop = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionTop, directionTop)
-                    directionBottom = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionBottom, directionBottom)
-                    directionLeft = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionLeft, directionLeft)
-                    directionRight = getBoolean(R.styleable.AmbientBackdropView_ambientDirectionRight, directionRight)
-                    maxFps = getInt(R.styleable.AmbientBackdropView_ambientMaxFps, maxFps)
-                    isDirectionalBlurEnabled = getBoolean(
-                        R.styleable.AmbientBackdropView_ambientDirectionalBlur,
-                        isDirectionalBlurEnabled
-                    )
-                }
-            } finally {
-                suppressUpdates = false
+                )
             }
         }
+        temporalSmoother.flickerReductionPercent = config.flickerReduction
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             initShader()
         }
@@ -460,7 +352,7 @@ class AmbientBackdropView @JvmOverloads constructor(
     private var appliedBlurRadius = -1f
 
     private fun updateBlurEffect() {
-        if (suppressUpdates || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         if (!isAmbientEnabled) {
             if (appliedBlurRadius != 0f) {
                 appliedBlurRadius = 0f
@@ -630,7 +522,6 @@ class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private fun updateGlowBounds() {
-        if (suppressUpdates) return
         val safeSpread = if (spreadLimit.isFinite()) spreadLimit else 0f
         if (safeSpread <= 0f) {
             glowBoundsRect.setEmpty()
@@ -657,14 +548,12 @@ class AmbientBackdropView @JvmOverloads constructor(
 
     /** Marks the fallback buffer dirty so it is re-projected once before the next draw (e.g. while paused). */
     private fun refreshFallbackBuffer() {
-        if (suppressUpdates) return
         if (ambientShader == null && hasValidFrame) {
             fallbackRenderer.markBufferDirty()
         }
     }
 
     private fun updateFallbackColorMatrix() {
-        if (suppressUpdates) return
         fallbackRenderer.markColorMatrixDirty()
     }
 
@@ -768,174 +657,136 @@ class AmbientBackdropView @JvmOverloads constructor(
     /**
      * Captures all current ambient lighting parameters as an immutable [AmbientConfig] snapshot.
      */
-    fun toConfig(): AmbientConfig = AmbientConfig(
-        isEnabled = isAmbientEnabled,
-        blur = blur,
-        brightness = brightness,
-        vibrance = vibrance,
-        contrast = contrast,
-        spreadLimit = spreadLimit,
-        edgeSize = edgeSize,
-        flickerReduction = flickerReduction,
-        isOledMode = isOledMode,
-        detectLetterbox = isLetterboxDetectionEnabled,
-        detectPillarbox = isPillarboxDetectionEnabled,
-        cropLetterbox = isLetterboxCropEnabled,
-        fadeStart = fadeStart,
-        fadeCurve = fadeCurve,
-        directionTop = directionTop,
-        directionBottom = directionBottom,
-        directionLeft = directionLeft,
-        directionRight = directionRight,
-        maxFps = maxFps,
-        directionalBlur = isDirectionalBlurEnabled
-    )
+    fun toConfig(): AmbientConfig = config
 
-    private fun matchesConfig(config: AmbientConfig): Boolean =
-        isAmbientEnabled == config.isEnabled &&
-            blur == config.blur &&
-            brightness == config.brightness &&
-            vibrance == config.vibrance &&
-            contrast == config.contrast &&
-            spreadLimit == config.spreadLimit &&
-            edgeSize == config.edgeSize &&
-            flickerReduction == config.flickerReduction &&
-            isOledMode == config.isOledMode &&
-            isLetterboxDetectionEnabled == config.detectLetterbox &&
-            isPillarboxDetectionEnabled == config.detectPillarbox &&
-            isLetterboxCropEnabled == config.cropLetterbox &&
-            fadeStart == config.fadeStart &&
-            fadeCurve == config.fadeCurve &&
-            directionTop == config.directionTop &&
-            directionBottom == config.directionBottom &&
-            directionLeft == config.directionLeft &&
-            directionRight == config.directionRight &&
-            maxFps == config.maxFps &&
-            isDirectionalBlurEnabled == config.directionalBlur
+    private fun normalizeConfig(raw: AmbientConfig): AmbientConfig {
+        val clampedFlicker = raw.flickerReduction.coerceIn(0, 100)
+        return if (clampedFlicker == raw.flickerReduction) raw else raw.copy(flickerReduction = clampedFlicker)
+    }
 
     /**
      * Applies all parameters from [config] in a single batch with one invalidation pass.
      */
     @MainThread
     fun applyConfig(config: AmbientConfig) {
-        if (matchesConfig(config)) return
-        val prevEnabled = isAmbientEnabled
-        val prevLetterbox = isLetterboxDetectionEnabled
-        val prevPillarbox = isPillarboxDetectionEnabled
-        val prevCrop = isLetterboxCropEnabled
-        val prevBlur = blur
-        val prevDirBlur = isDirectionalBlurEnabled
-        val prevSpread = spreadLimit
-        val prevEdge = edgeSize
-        val prevFadeStart = fadeStart
-        val prevFadeCurve = fadeCurve
-        val prevOled = isOledMode
-        val prevBrightness = brightness
-        val prevVibrance = vibrance
-        val prevContrast = contrast
-        val prevMaxFps = maxFps
-        val dirsChanged = directionTop != config.directionTop ||
-            directionBottom != config.directionBottom ||
-            directionLeft != config.directionLeft ||
-            directionRight != config.directionRight
+        val normalized = normalizeConfig(config)
+        if (normalized == this.config) return
+        val prev = this.config
+        this.config = normalized
+        syncConfig(prev = prev, next = normalized, forceAll = false)
+    }
 
-        writeConfigFields(config)
+    private fun syncConfig(prev: AmbientConfig, next: AmbientConfig, forceAll: Boolean) {
+        if (forceAll || prev.flickerReduction != next.flickerReduction) {
+            temporalSmoother.flickerReductionPercent = next.flickerReduction
+        }
 
-        val barsDisabledHoriz = !isLetterboxDetectionEnabled && prevLetterbox
-        val barsDisabledVert = !isPillarboxDetectionEnabled && prevPillarbox
-        val barsEnabledNow = (isLetterboxDetectionEnabled && !prevLetterbox) ||
-            (isPillarboxDetectionEnabled && !prevPillarbox)
+        val enabledChanged = prev.isEnabled != next.isEnabled
+        val spreadChanged = prev.spreadLimit != next.spreadLimit
+        val edgeChanged = prev.edgeSize != next.edgeSize
+        val brightnessChanged = prev.brightness != next.brightness
+        val vibranceChanged = prev.vibrance != next.vibrance
+        val contrastChanged = prev.contrast != next.contrast
+        val oledChanged = prev.isOledMode != next.isOledMode
+        val dirsChanged = prev.directionTop != next.directionTop ||
+            prev.directionBottom != next.directionBottom ||
+            prev.directionLeft != next.directionLeft ||
+            prev.directionRight != next.directionRight
+        val fadeChanged = prev.fadeStart != next.fadeStart || prev.fadeCurve != next.fadeCurve
+        val blurChanged = prev.blur != next.blur
+        val dirBlurChanged = prev.directionalBlur != next.directionalBlur
+
+        val shader = ambientShader
+        if (shader != null) {
+            if (forceAll || spreadChanged) shader.updateSpreadLimit(next.spreadLimit)
+            if (forceAll || edgeChanged) shader.updateEdgeSize(next.edgeSize)
+            if (forceAll || brightnessChanged) shader.updateBrightness(next.brightness)
+            if (forceAll || vibranceChanged) shader.updateVibrance(next.vibrance)
+            if (forceAll || contrastChanged) shader.updateContrast(next.contrast)
+            if (forceAll || oledChanged) shader.updateOledMode(next.isOledMode)
+            if (forceAll || dirsChanged) {
+                shader.updateDirections(next.directionTop, next.directionRight, next.directionBottom, next.directionLeft)
+            }
+            if (forceAll || fadeChanged) shader.updateFadeParams(next.fadeStart, next.fadeCurve)
+            if (forceAll || blurChanged || dirBlurChanged) {
+                shader.updateDirectionalBlur(directionalBlurStrength())
+            }
+        }
+
+        val barsDisabledHoriz = !next.detectLetterbox && (forceAll || prev.detectLetterbox)
+        val barsDisabledVert = !next.detectPillarbox && (forceAll || prev.detectPillarbox)
+        val barsEnabledNow = (next.detectLetterbox && (forceAll || !prev.detectLetterbox)) ||
+            (next.detectPillarbox && (forceAll || !prev.detectPillarbox))
         if (barsDisabledHoriz) letterboxDetector.resetHorizontal()
         if (barsDisabledVert) letterboxDetector.resetVertical()
         if (barsEnabledNow) letterboxDetector.invalidateThrottle()
 
-        val barOrEnableChanged = prevEnabled != isAmbientEnabled ||
-            prevLetterbox != isLetterboxDetectionEnabled ||
-            prevPillarbox != isPillarboxDetectionEnabled ||
-            prevCrop != isLetterboxCropEnabled
-        if (barOrEnableChanged) {
+        val barOrEnableChanged = enabledChanged ||
+            prev.detectLetterbox != next.detectLetterbox ||
+            prev.detectPillarbox != next.detectPillarbox ||
+            prev.cropLetterbox != next.cropLetterbox
+        if (forceAll || barOrEnableChanged) {
             val effectiveFullCrop = isEffectiveFullCropEnabled()
             val targetCrop = letterboxDetector.targetCropBounds
             val activeCrop = if (effectiveFullCrop) targetCrop else letterboxDetector.currentCropBounds
-            ambientShader?.updateFullCrop(effectiveFullCrop)
-            ambientShader?.updateCrop(activeCrop)
+            shader?.updateFullCrop(effectiveFullCrop)
+            shader?.updateCrop(activeCrop)
             fallbackRenderer.updateCrop(activeCrop)
             captureController.syncPreDrawListener()
             captureController.updateTargetCropAndClip(targetCrop)
-            if (isAmbientEnabled && (!prevEnabled || barsEnabledNow)) {
+            if (next.isEnabled && (forceAll || enabledChanged || barsEnabledNow)) {
                 captureController.captureAttachedFrame()
                 captureController.startSurfaceCopyLoop(immediate = true)
-            } else if (!isAmbientEnabled) {
+            } else if (!next.isEnabled) {
                 captureController.stopSurfaceCopyLoop()
                 captureController.clearVideoClipBounds()
             }
         }
 
-        val blurChanged = prevBlur != blur || prevDirBlur != isDirectionalBlurEnabled
-        if (blurChanged) {
-            ambientShader?.updateDirectionalBlur(directionalBlurStrength())
-        }
-        if (blurChanged || prevEnabled != isAmbientEnabled) {
+        if (forceAll || blurChanged || dirBlurChanged || enabledChanged) {
             updateBlurEffect()
         }
-        if (dirsChanged) {
-            ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
-        }
-        if (prevFadeStart != fadeStart || prevFadeCurve != fadeCurve) {
-            ambientShader?.updateFadeParams(fadeStart, fadeCurve)
-        }
-        if (prevSpread != spreadLimit || dirsChanged) {
+        if (forceAll || spreadChanged || dirsChanged) {
             updateGlowBounds()
         }
-        if (prevBrightness != brightness || prevVibrance != vibrance || prevContrast != contrast) {
+        val colorChanged = brightnessChanged || vibranceChanged || contrastChanged
+        if (forceAll || colorChanged) {
             updateFallbackColorMatrix()
         }
-        if (prevMaxFps != maxFps) {
+        if (prev.maxFps != next.maxFps) {
             captureController.onMaxFpsChanged()
         }
-        val needsFallbackRefresh = prevEdge != edgeSize ||
-            prevFadeStart != fadeStart ||
-            prevFadeCurve != fadeCurve ||
-            prevOled != isOledMode ||
-            blurChanged ||
+
+        val blurNeedsFallbackRefresh = dirBlurChanged ||
+            (blurChanged && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || next.directionalBlur))
+        val needsFallbackRefresh = forceAll ||
+            edgeChanged ||
+            fadeChanged ||
+            oledChanged ||
+            blurNeedsFallbackRefresh ||
             barOrEnableChanged
         if (needsFallbackRefresh) {
             refreshFallbackBuffer()
         }
-        postInvalidateOnAnimation()
-    }
 
-    private fun writeConfigFields(config: AmbientConfig) {
-        suppressUpdates = true
-        try {
-            isAmbientEnabled = config.isEnabled
-            blur = config.blur
-            brightness = config.brightness
-            vibrance = config.vibrance
-            contrast = config.contrast
-            spreadLimit = config.spreadLimit
-            edgeSize = config.edgeSize
-            flickerReduction = config.flickerReduction
-            isOledMode = config.isOledMode
-            isLetterboxDetectionEnabled = config.detectLetterbox
-            isPillarboxDetectionEnabled = config.detectPillarbox
-            isLetterboxCropEnabled = config.cropLetterbox
-            fadeStart = config.fadeStart
-            fadeCurve = config.fadeCurve
-            directionTop = config.directionTop
-            directionBottom = config.directionBottom
-            directionLeft = config.directionLeft
-            directionRight = config.directionRight
-            maxFps = config.maxFps
-            isDirectionalBlurEnabled = config.directionalBlur
-        } finally {
-            suppressUpdates = false
+        val visualChanged = forceAll ||
+            barOrEnableChanged ||
+            blurChanged ||
+            dirBlurChanged ||
+            spreadChanged ||
+            edgeChanged ||
+            fadeChanged ||
+            oledChanged ||
+            colorChanged ||
+            dirsChanged
+        if (visualChanged) {
+            postInvalidateOnAnimation()
         }
     }
 
     override fun onSaveInstanceState(): Parcelable? {
         val superState = super.onSaveInstanceState() ?: return null
-        return SavedState(superState, toConfig())
+        return SavedState(superState, config)
     }
 
     override fun onRestoreInstanceState(state: Parcelable?) {
@@ -944,40 +795,10 @@ class AmbientBackdropView @JvmOverloads constructor(
             return
         }
         super.onRestoreInstanceState(state.superState)
-        writeConfigFields(state.config)
-        if (!isLetterboxDetectionEnabled) {
-            letterboxDetector.resetHorizontal()
-        }
-        if (!isPillarboxDetectionEnabled) {
-            letterboxDetector.resetVertical()
-        }
-        if (isLetterboxDetectionEnabled || isPillarboxDetectionEnabled) {
-            letterboxDetector.invalidateThrottle()
-        }
-        val effectiveFullCrop = isEffectiveFullCropEnabled()
-        val restoredTarget = letterboxDetector.targetCropBounds
-        val restoredActive = if (effectiveFullCrop) restoredTarget else letterboxDetector.currentCropBounds
-        ambientShader?.updateFullCrop(effectiveFullCrop)
-        ambientShader?.updateCrop(restoredActive)
-        fallbackRenderer.updateCrop(restoredActive)
-        ambientShader?.updateDirections(directionTop, directionRight, directionBottom, directionLeft)
-        ambientShader?.updateFadeParams(fadeStart, fadeCurve)
-        ambientShader?.updateDirectionalBlur(directionalBlurStrength())
-        captureController.syncPreDrawListener()
-        captureController.updateTargetCropAndClip(restoredTarget)
-        if (isAmbientEnabled) {
-            captureController.captureAttachedFrame()
-            captureController.startSurfaceCopyLoop(immediate = true)
-        } else {
-            captureController.stopSurfaceCopyLoop()
-        }
-        updateBlurEffect()
-        updateFallbackColorMatrix()
-        updateGlowBounds()
-        if (ambientShader == null) {
-            refreshFallbackBuffer()
-        }
-        postInvalidateOnAnimation()
+        val prev = this.config
+        val normalized = normalizeConfig(state.config)
+        this.config = normalized
+        syncConfig(prev = prev, next = normalized, forceAll = true)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -999,22 +820,6 @@ class AmbientBackdropView @JvmOverloads constructor(
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shaderPaint)
             }
         } else {
-            fallbackRenderParams.spreadLimit = spreadLimit
-            fallbackRenderParams.edgeSize = edgeSize
-            fallbackRenderParams.fadeStart = fadeStart
-            fallbackRenderParams.fadeCurve = fadeCurve
-            fallbackRenderParams.blur = blur
-            fallbackRenderParams.directionalBlurStrength = directionalBlurStrength()
-            fallbackRenderParams.isDirectionalBlurEnabled = isDirectionalBlurEnabled
-            fallbackRenderParams.isFullCropEnabled = isEffectiveFullCropEnabled()
-            fallbackRenderParams.isOledMode = isOledMode
-            fallbackRenderParams.directionTop = directionTop
-            fallbackRenderParams.directionRight = directionRight
-            fallbackRenderParams.directionBottom = directionBottom
-            fallbackRenderParams.directionLeft = directionLeft
-            fallbackRenderParams.contrast = contrast
-            fallbackRenderParams.vibrance = vibrance
-            fallbackRenderParams.brightness = brightness
             fallbackRenderer.draw(
                 canvas = canvas,
                 glowBounds = glowBoundsRect,
@@ -1026,7 +831,9 @@ class AmbientBackdropView @JvmOverloads constructor(
                 framePixels = temporalSmoother.lastSmoothedPixels,
                 frameWidth = temporalSmoother.lastWidth,
                 frameHeight = temporalSmoother.lastHeight,
-                params = fallbackRenderParams
+                config = config,
+                directionalBlurStrength = directionalBlurStrength(),
+                isFullCropEnabled = isEffectiveFullCropEnabled()
             )
         }
     }

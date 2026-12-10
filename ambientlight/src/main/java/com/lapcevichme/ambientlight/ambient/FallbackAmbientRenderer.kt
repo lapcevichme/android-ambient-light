@@ -22,26 +22,6 @@ internal class FallbackAmbientRenderer(
     private val bufferWidth: Int = 32,
     private val bufferHeight: Int = 32
 ) {
-
-    internal data class RenderParams(
-        var spreadLimit: Float = 0.40f,
-        var edgeSize: Float = 0.12f,
-        var fadeStart: Float = 0.15f,
-        var fadeCurve: Float = 35f,
-        var blur: Float = 30f,
-        var directionalBlurStrength: Float = 0f,
-        var isDirectionalBlurEnabled: Boolean = false,
-        var isFullCropEnabled: Boolean = false,
-        var isOledMode: Boolean = false,
-        var directionTop: Boolean = true,
-        var directionRight: Boolean = true,
-        var directionBottom: Boolean = true,
-        var directionLeft: Boolean = true,
-        var contrast: Float = 1.0f,
-        var vibrance: Float = 0.0f,
-        var brightness: Float = 1.0f
-    )
-
     // Ping-pong pair of Bitmaps so RenderThread can safely draw the previous buffer while UI writes the next
     private val buffers = arrayOfNulls<Bitmap>(2)
     private var bufferIndex = 0
@@ -91,7 +71,9 @@ internal class FallbackAmbientRenderer(
         framePixels: IntArray,
         frameWidth: Int,
         frameHeight: Int,
-        params: RenderParams
+        config: AmbientConfig,
+        directionalBlurStrength: Float,
+        isFullCropEnabled: Boolean
     ) {
         if (bufferDirty) {
             bufferDirty = false
@@ -105,12 +87,14 @@ internal class FallbackAmbientRenderer(
                 framePixels = framePixels,
                 frameWidth = frameWidth,
                 frameHeight = frameHeight,
-                params = params
+                config = config,
+                directionalBlurStrength = directionalBlurStrength,
+                isFullCropEnabled = isFullCropEnabled
             )
         }
         if (colorMatrixDirty) {
             colorMatrixDirty = false
-            applyColorMatrix(params.contrast, params.vibrance, params.brightness)
+            applyColorMatrix(config.contrast, config.vibrance, config.brightness)
         }
         val buffer = displayBuffer
         if (buffer != null && glowBounds.width() > 0f && glowBounds.height() > 0f) {
@@ -174,7 +158,9 @@ internal class FallbackAmbientRenderer(
         framePixels: IntArray,
         frameWidth: Int,
         frameHeight: Int,
-        params: RenderParams
+        config: AmbientConfig,
+        directionalBlurStrength: Float,
+        isFullCropEnabled: Boolean
     ) {
         if (frameWidth <= 0 || frameHeight <= 0 || framePixels.size < frameWidth * frameHeight) return
         if (glowBounds.width() <= 0f || glowBounds.height() <= 0f) return
@@ -184,7 +170,7 @@ internal class FallbackAmbientRenderer(
         val pRight = if (hasVideoPosition) playerRight else glowBounds.right
         val pBottom = if (hasVideoPosition) playerBottom else glowBounds.bottom
 
-        updateFadeLut(params.fadeCurve)
+        updateFadeLut(config.fadeCurve)
 
         renderPixels(
             outPixels = pixels,
@@ -203,7 +189,9 @@ internal class FallbackAmbientRenderer(
             playerRight = pRight,
             playerBottom = pBottom,
             crop = lastCrop,
-            params = params,
+            config = config,
+            directionalBlurStrength = directionalBlurStrength,
+            isFullCropEnabled = isFullCropEnabled,
             hasRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
             fadeLut = fadeLut
         )
@@ -269,7 +257,9 @@ internal class FallbackAmbientRenderer(
             playerRight: Float,
             playerBottom: Float,
             crop: CropBounds,
-            params: RenderParams,
+            config: AmbientConfig,
+            directionalBlurStrength: Float = 0f,
+            isFullCropEnabled: Boolean = false,
             hasRenderEffectBlur: Boolean,
             fadeLut: FloatArray? = null
         ) {
@@ -280,18 +270,18 @@ internal class FallbackAmbientRenderer(
             // Step size and reach stay relative to the full player (same as the AGSL path)
             val playerHalfW = (playerWidth * 0.5f).coerceAtLeast(1f)
             val playerHalfH = (playerHeight * 0.5f).coerceAtLeast(1f)
-            val safeSpread = if (params.spreadLimit.isFinite()) params.spreadLimit.coerceAtLeast(0.01f) else 0.01f
-            val safeEdgeSize = if (params.edgeSize.isFinite()) params.edgeSize.coerceAtLeast(0f) else 0.12f
-            val safeFadeStart = if (params.fadeStart.isFinite()) params.fadeStart.coerceIn(0f, 1f) else 0.15f
-            val safeFadeCurve = if (params.fadeCurve.isFinite()) params.fadeCurve.coerceAtLeast(1f) else 35f
-            val dirBlurStrength = if (params.directionalBlurStrength.isFinite()) {
-                params.directionalBlurStrength.coerceAtLeast(0f)
+            val safeSpread = if (config.spreadLimit.isFinite()) config.spreadLimit.coerceAtLeast(0.01f) else 0.01f
+            val safeEdgeSize = if (config.edgeSize.isFinite()) config.edgeSize.coerceAtLeast(0f) else 0.12f
+            val safeFadeStart = if (config.fadeStart.isFinite()) config.fadeStart.coerceIn(0f, 1f) else 0.15f
+            val safeFadeCurve = if (config.fadeCurve.isFinite()) config.fadeCurve.coerceAtLeast(1f) else 35f
+            val dirBlurStrength = if (directionalBlurStrength.isFinite()) {
+                directionalBlurStrength.coerceAtLeast(0f)
             } else {
                 0f
             }
             val maxDistPx = (safeSpread * 2.2f * playerHalfW).coerceAtLeast(1f)
             val stepPx = (safeEdgeSize * maxOf(playerHalfW, playerHalfH)).coerceAtLeast(1f)
-            val oledMode = params.isOledMode
+            val oledMode = config.isOledMode
 
             for (by in 0 until bh) {
                 val fy = dstTop + (by + 0.5f) / bh * dstHeight
@@ -299,16 +289,16 @@ internal class FallbackAmbientRenderer(
                     val fx = dstLeft + (bx + 0.5f) / bw * dstWidth
                     val idx = by * bw + bx
 
-                    val masked = (fy < playerTop && !params.directionTop) ||
-                        (fx > playerRight && !params.directionRight) ||
-                        (fy > playerBottom && !params.directionBottom) ||
-                        (fx < playerLeft && !params.directionLeft)
+                    val masked = (fy < playerTop && !config.directionTop) ||
+                        (fx > playerRight && !config.directionRight) ||
+                        (fy > playerBottom && !config.directionBottom) ||
+                        (fx < playerLeft && !config.directionLeft)
                     if (masked) {
                         outPixels[idx] = 0
                         continue
                     }
 
-                    if (params.isFullCropEnabled) {
+                    if (isFullCropEnabled) {
                         outPixels[idx] = projectFallback(
                             framePixels, fw, fh, fx, fy,
                             playerLeft, playerTop, playerWidth, playerHeight,
@@ -362,7 +352,7 @@ internal class FallbackAmbientRenderer(
             }
 
             // Fast box blur to softly blend the coarse cells; on API 24-30 (no RenderEffect), scale passes with blur
-            val blurPasses = computeBlurPasses(params.blur, params.isDirectionalBlurEnabled, hasRenderEffectBlur)
+            val blurPasses = computeBlurPasses(config.blur, config.directionalBlur, hasRenderEffectBlur)
             repeat(blurPasses) {
                 fastBoxBlur(outPixels, tempPixels, bw, bh)
             }
