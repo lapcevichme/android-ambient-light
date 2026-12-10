@@ -1,5 +1,6 @@
 package com.lapcevichme.ambientlight.ambient
 
+import android.view.View
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -115,5 +116,41 @@ class VideoCaptureControllerTest {
         assertEquals(10f, out[1], 0.001f)   // (220 - 200) / 2
         assertEquals(170f, out[2], 0.001f)  // 20 + 100 * 3 / 2
         assertEquals(85f, out[3], 0.001f)   // 10 + 50 * 3 / 2
+    }
+
+    @Test
+    fun isViewVisibleToUser_returnsFalseWhenWindowIsInBackground() {
+        assertTrue(
+            VideoCaptureController.isViewVisibleToUser(
+                isAttachedToWindow = true,
+                isShown = true,
+                windowVisibility = View.VISIBLE,
+                lastReportedWindowVisible = true
+            )
+        )
+        assertFalse(
+            VideoCaptureController.isViewVisibleToUser(
+                isAttachedToWindow = true,
+                isShown = true,
+                windowVisibility = View.GONE,
+                lastReportedWindowVisible = true
+            )
+        )
+        assertFalse(
+            VideoCaptureController.isViewVisibleToUser(
+                isAttachedToWindow = true,
+                isShown = true,
+                windowVisibility = View.VISIBLE,
+                lastReportedWindowVisible = false
+            )
+        )
+        assertFalse(
+            VideoCaptureController.isViewVisibleToUser(
+                isAttachedToWindow = false,
+                isShown = true,
+                windowVisibility = View.VISIBLE,
+                lastReportedWindowVisible = true
+            )
+        )
     }
 }

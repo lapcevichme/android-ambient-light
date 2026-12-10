@@ -170,13 +170,18 @@ internal fun AmbientSwitchItem(
 @Composable
 internal fun AmbientSliderItem(
     label: String,
-    valueText: String,
     value: Float,
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
+    formatValue: (Float) -> String,
     colors: AmbientSheetColors,
     steps: Int = 0
 ) {
+    val clampedValue = if (value.isFinite()) {
+        value.coerceIn(valueRange.start, valueRange.endInclusive)
+    } else {
+        valueRange.start
+    }
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -184,10 +189,10 @@ internal fun AmbientSliderItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, color = colors.contentColor.copy(alpha = 0.85f), fontSize = 13.sp)
-            Text(valueText, color = colors.accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(formatValue(clampedValue), color = colors.accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            value = clampedValue,
             onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,

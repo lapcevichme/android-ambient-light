@@ -1,6 +1,7 @@
 package com.lapcevichme.ambientlight.ambient
 
 import kotlin.math.abs
+import kotlin.math.pow
 
 /**
  * Tracks a temporally smoothed dominant/average RGB color of the active (cropped) video area
@@ -20,10 +21,14 @@ internal class DominantColorTracker {
         private set
     private var hasComputedAverage: Boolean = false
     private var reportedColor: Int = TRANSPARENT
+    private var lastFrameTimeMs: Long = NO_TIMESTAMP
 
     /**
      * Updates the smoothed average color from [pixels] within [crop].
      *
+     * @param frameTimeMs Monotonic frame timestamp in milliseconds (`uptimeMillis`). When provided,
+     *        smoothing is scaled relative to [REFERENCE_FPS] so 24/30/60 fps streams settle at the
+     *        same wall-clock speed. Passing [NO_TIMESTAMP] applies one reference-frame step.
      * @return the newly reported opaque ARGB color if it drifted by at least 2 channel levels
      *         from the previous report (or is the first report), or `null` if unchanged / skipped.
      */
@@ -32,7 +37,8 @@ internal class DominantColorTracker {
         width: Int,
         height: Int,
         crop: CropBounds,
-        immediate: Boolean = false
+        immediate: Boolean = false,
+        frameTimeMs: Long = NO_TIMESTAMP
     ): Int? {
         if (width <= 0 || height <= 0 || pixels.size < width * height) return null
 
@@ -69,9 +75,13 @@ internal class DominantColorTracker {
             lastAvgB = sumB / total
             hasComputedAverage = true
         } else {
-            lastAvgR += (sumR / total - lastAvgR) * SMOOTH_FACTOR
-            lastAvgG += (sumG / total - lastAvgG) * SMOOTH_FACTOR
-            lastAvgB += (sumB / total - lastAvgB) * SMOOTH_FACTOR
+            val effectiveFactor = computeEffectiveSmoothFactor(frameTimeMs)
+            lastAvgR += (sumR / total - lastAvgR) * effectiveFactor
+            lastAvgG += (sumG / total - lastAvgG) * effectiveFactor
+            lastAvgB += (sumB / total - lastAvgB) * effectiveFactor
+        }
+        if (frameTimeMs >= 0L) {
+            lastFrameTimeMs = frameTimeMs
         }
 
         val r = (lastAvgR + 0.5f).toInt().coerceIn(0, 255)
@@ -95,14 +105,28 @@ internal class DominantColorTracker {
         }
     }
 
+    private fun computeEffectiveSmoothFactor(frameTimeMs: Long): Float {
+        if (frameTimeMs < 0L || lastFrameTimeMs < 0L || frameTimeMs <= lastFrameTimeMs) {
+            return SMOOTH_FACTOR
+        }
+        val frameIntervalMs = (frameTimeMs - lastFrameTimeMs).coerceIn(MIN_FRAME_INTERVAL_MS, MAX_FRAME_INTERVAL_MS)
+        val frameScale = frameIntervalMs * REFERENCE_FPS / 1000f
+        return (1f - (1f - SMOOTH_FACTOR).pow(frameScale)).coerceIn(0f, 1f)
+    }
+
     fun reset() {
         hasComputedAverage = false
         reportedColor = TRANSPARENT
+        lastFrameTimeMs = NO_TIMESTAMP
     }
 
     private companion object {
         const val TRANSPARENT = 0
+        const val NO_TIMESTAMP = -1L
         const val SMOOTH_FACTOR = 0.2f
+        const val REFERENCE_FPS = 30f
+        const val MIN_FRAME_INTERVAL_MS = 4L
+        const val MAX_FRAME_INTERVAL_MS = 250L
         const val REPORT_DRIFT_THRESHOLD = 2
     }
 }

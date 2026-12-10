@@ -17,6 +17,7 @@ class AmbientSettingsFormattersTest {
     fun formatFractionPercent_scalesAndHandlesNonFinite() {
         assertEquals("100%", AmbientSettingsFormatters.formatFractionPercent(1.0f))
         assertEquals("15%", AmbientSettingsFormatters.formatFractionPercent(0.15f))
+        assertEquals("-50%", AmbientSettingsFormatters.formatFractionPercent(-0.5f))
         assertEquals("0%", AmbientSettingsFormatters.formatFractionPercent(Float.NaN))
     }
 

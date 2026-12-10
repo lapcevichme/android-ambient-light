@@ -45,6 +45,7 @@ internal class VideoCaptureController(
     private var attachedDownsampleWidth: Int = 128
     private var attachedDownsampleHeight: Int = 72
     private var listenersRegistered = false
+    private var hostWindowVisible = true
     private var pendingOverwriteExisting = false
     private var lastCapturedFrameTimeNs = 0L
     private val videoLocation = IntArray(2)
@@ -85,6 +86,14 @@ internal class VideoCaptureController(
 
     val isAttachedToSurfaceView: Boolean
         get() = attachedVideoViewRef?.get() is SurfaceView
+
+    private fun isHostVisible(): Boolean =
+        isViewVisibleToUser(
+            isAttachedToWindow = hostView.isAttachedToWindow,
+            isShown = hostView.isShown,
+            windowVisibility = hostView.windowVisibility,
+            lastReportedWindowVisible = hostWindowVisible
+        )
 
     fun attachTextureView(
         textureView: InterceptingTextureView,
@@ -150,6 +159,7 @@ internal class VideoCaptureController(
 
     fun onAttachedToWindow() {
         hasPositionSignature = false
+        hostWindowVisible = hostView.windowVisibility == View.VISIBLE
         if (attachedVideoViewRef?.get() != null) {
             registerAttachedListeners(overwriteExisting = pendingOverwriteExisting)
             syncAttachedVideoCoordinates()
@@ -172,7 +182,7 @@ internal class VideoCaptureController(
 
     fun onVisibilityChanged(isVisible: Boolean) {
         syncPreDrawListener()
-        if (isVisible) {
+        if (isVisible && isHostVisible()) {
             applyVideoClipBounds(lastAppliedTargetCrop)
             captureAttachedFrame()
             startSurfaceCopyLoop(immediate = true)
@@ -180,6 +190,11 @@ internal class VideoCaptureController(
             clearVideoClipBounds()
             stopSurfaceCopyLoop()
         }
+    }
+
+    fun onWindowVisibilityChanged(windowVisibility: Int) {
+        hostWindowVisible = windowVisibility == View.VISIBLE
+        onVisibilityChanged(hostWindowVisible && hostView.isShown)
     }
 
     fun reset() {
@@ -197,7 +212,7 @@ internal class VideoCaptureController(
 
     fun applyVideoClipBounds(crop: CropBounds = lastAppliedTargetCrop) {
         val videoView = attachedVideoViewRef?.get() ?: return
-        if (!hostView.isShown || !isEffectiveFullCropEnabled()) {
+        if (!isHostVisible() || !isEffectiveFullCropEnabled()) {
             clearVideoClipBounds()
             return
         }
@@ -248,10 +263,10 @@ internal class VideoCaptureController(
     }
 
     fun syncPreDrawListener() {
-        val shouldListen = listenersRegistered && isAmbientEnabled() && hostView.isAttachedToWindow && hostView.isShown
+        val shouldListen = listenersRegistered && isAmbientEnabled() && isHostVisible()
         if (shouldListen && attachedPreDrawListener == null) {
             val preDrawListener = ViewTreeObserver.OnPreDrawListener {
-                if (isAmbientEnabled() && hostView.isShown) {
+                if (isAmbientEnabled() && isHostVisible()) {
                     val videoView = attachedVideoViewRef?.get()
                     if (videoView != null && videoView.isShown) {
                         if (hostView.windowToken !== videoView.windowToken) {
@@ -296,7 +311,7 @@ internal class VideoCaptureController(
             resetSurfaceIdleState()
         }
         if (!listenersRegistered || attachedSurfaceViewRef?.get() == null) return
-        if (!isAmbientEnabled() || !hostView.isAttachedToWindow || !hostView.isShown) return
+        if (!isAmbientEnabled() || !isHostVisible()) return
         if (surfaceCopyInFlight) return
         if (!immediate && surfaceCopyScheduled) return
         scheduleNextSurfaceCopy(0L)
@@ -481,7 +496,7 @@ internal class VideoCaptureController(
         listenersRegistered = true
         syncPreDrawListener()
 
-        if (surfaceView != null && isAmbientEnabled() && hostView.isShown) {
+        if (surfaceView != null && isAmbientEnabled() && isHostVisible()) {
             startSurfaceCopyLoop()
         }
     }
@@ -515,7 +530,7 @@ internal class VideoCaptureController(
 
     private fun scheduleNextSurfaceCopy(delayMs: Long) {
         if (!listenersRegistered || attachedSurfaceViewRef?.get() == null) return
-        if (!isAmbientEnabled() || !hostView.isAttachedToWindow || !hostView.isShown) return
+        if (!isAmbientEnabled() || !isHostVisible()) return
         hostView.removeCallbacks(surfaceCopyRunnable)
         surfaceCopyScheduled = true
         if (delayMs <= 0L) {
@@ -526,7 +541,7 @@ internal class VideoCaptureController(
     }
 
     private fun requestSurfacePixelCopy() {
-        if (!listenersRegistered || !isAmbientEnabled() || !hostView.isAttachedToWindow || !hostView.isShown) return
+        if (!listenersRegistered || !isAmbientEnabled() || !isHostVisible()) return
         if (surfaceCopyInFlight) return
         val surfaceView = attachedSurfaceViewRef?.get() ?: return
         if (!surfaceView.isAttachedToWindow || !surfaceView.isShown ||
@@ -629,7 +644,7 @@ internal class VideoCaptureController(
     }
 
     private fun captureFrameFrom(view: TextureView, buffer: Bitmap, force: Boolean = false) {
-        if (!isAmbientEnabled() || !hostView.isAttachedToWindow || !hostView.isShown || !view.isAvailable) return
+        if (!isAmbientEnabled() || !isHostVisible() || !view.isAvailable) return
         val nowNs = System.nanoTime()
         if (shouldThrottleTextureFrame(nowNs, lastCapturedFrameTimeNs, maxFpsProvider(), force)) {
             return
@@ -672,6 +687,18 @@ internal class VideoCaptureController(
         const val SURFACE_ERROR_BACKOFF_MS = 300L
         const val SURFACE_IDLE_DELAY_MS = 1000L
         const val SURFACE_IDLE_INTERVAL_MS = 150L
+
+        /**
+         * Returns `true` only when the host view is attached, shown in its view hierarchy, and its
+         * window is visible (`View.isShown()` alone stays `true` when an Activity goes to background).
+         */
+        fun isViewVisibleToUser(
+            isAttachedToWindow: Boolean,
+            isShown: Boolean,
+            windowVisibility: Int,
+            lastReportedWindowVisible: Boolean = true
+        ): Boolean =
+            isAttachedToWindow && isShown && windowVisibility == View.VISIBLE && lastReportedWindowVisible
 
         /**
          * Maps a video view's window/screen location and cumulative scale into the host backdrop's

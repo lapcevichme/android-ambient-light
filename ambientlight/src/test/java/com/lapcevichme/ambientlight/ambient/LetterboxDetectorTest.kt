@@ -338,4 +338,28 @@ class LetterboxDetectorTest {
         assertEquals(0f, afterShrink.top, 0.001f)
         assertEquals(0f, afterShrink.bottom, 0.001f)
     }
+
+    @Test
+    fun smoothing_isTimeBasedAndMatchesAcross30And60Fps() {
+        val detector30 = LetterboxDetector(smoothingSpeed = 0.15f)
+        val detector60 = LetterboxDetector(smoothingSpeed = 0.15f)
+        val letterbox = createFrame(barTop = 10, barBottom = 10)
+
+        // Initial frame at t = 0 establishes identical target bounds
+        detector30.detectPixels(letterbox, width, height, nowMs = 0L)
+        detector60.detectPixels(letterbox, width, height, nowMs = 0L)
+
+        // Advance ~333ms: 10 frames @ 30fps vs 20 frames @ 60fps
+        var bounds30 = CropBounds()
+        for (i in 1..10) {
+            bounds30 = detector30.detectPixels(letterbox, width, height, nowMs = (i * 1000L) / 30L)
+        }
+        var bounds60 = CropBounds()
+        for (i in 1..20) {
+            bounds60 = detector60.detectPixels(letterbox, width, height, nowMs = (i * 1000L) / 60L)
+        }
+
+        assertEquals(bounds30.top, bounds60.top, 0.005f)
+        assertEquals(bounds30.bottom, bounds60.bottom, 0.005f)
+    }
 }

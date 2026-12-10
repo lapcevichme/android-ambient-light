@@ -533,14 +533,14 @@ public class AmbientBackdropView @JvmOverloads constructor(
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         if (::captureController.isInitialized) {
-            captureController.onVisibilityChanged(visibility == VISIBLE && isShown)
+            captureController.onVisibilityChanged(visibility == VISIBLE && isShown && windowVisibility == VISIBLE)
         }
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (::captureController.isInitialized) {
-            captureController.onVisibilityChanged(visibility == VISIBLE && isShown)
+            captureController.onWindowVisibilityChanged(visibility)
         }
     }
 
@@ -665,7 +665,7 @@ public class AmbientBackdropView @JvmOverloads constructor(
         } else {
             temporalSmoother.lastSmoothedPixels
         }
-        computeAverageColor(colorSourcePixels, w, h, activeCrop)
+        computeAverageColor(colorSourcePixels, w, h, activeCrop, nowMs)
 
         postInvalidateOnAnimation()
     }
@@ -674,10 +674,11 @@ public class AmbientBackdropView @JvmOverloads constructor(
         pixels: IntArray,
         width: Int,
         height: Int,
-        crop: CropBounds
+        crop: CropBounds,
+        frameTimeMs: Long
     ) {
         val listener = onDominantColorListener ?: return
-        val newColor = dominantColorTracker.update(pixels, width, height, crop)
+        val newColor = dominantColorTracker.update(pixels, width, height, crop, frameTimeMs = frameTimeMs)
         if (newColor != null) {
             listener.invoke(newColor)
         }

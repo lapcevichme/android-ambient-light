@@ -5,6 +5,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -132,9 +133,10 @@ internal class LetterboxDetector(
     // Rotating scanline offset across frames (prevents getting stuck on a static logo)
     private var xOffsetIndex = 0
 
-    // Adaptive throttling state
+    // Adaptive throttling & time-based smoothing state
     private var lastDetectionTimeMs = -1L
     private var lastChangeTimeMs = -1L
+    private var lastSmoothTimeMs = -1L
     private var currentThrottleMs = 0L
 
     private fun shouldAnalyze(nowMs: Long): Boolean =
@@ -142,7 +144,19 @@ internal class LetterboxDetector(
             nowMs < lastDetectionTimeMs ||
             (nowMs - lastDetectionTimeMs) >= currentThrottleMs
 
-    private fun smoothBounds(): CropBounds {
+    private fun computeEffectiveSmoothingSpeed(nowMs: Long): Float {
+        val baseSpeed = smoothingSpeed.coerceIn(0f, 1f)
+        if (lastSmoothTimeMs < 0L || nowMs <= lastSmoothTimeMs) {
+            return baseSpeed
+        }
+        val frameIntervalMs = (nowMs - lastSmoothTimeMs).coerceIn(MIN_SMOOTH_INTERVAL_MS, MAX_SMOOTH_INTERVAL_MS)
+        val frameScale = frameIntervalMs * REFERENCE_FPS / 1000f
+        return (1f - (1f - baseSpeed).pow(frameScale)).coerceIn(0f, 1f)
+    }
+
+    private fun smoothBounds(nowMs: Long): CropBounds {
+        val effectiveSpeed = computeEffectiveSmoothingSpeed(nowMs)
+        lastSmoothTimeMs = nowMs
         if (currentBounds == targetBounds) return currentBounds
         val topDiff = abs(currentBounds.top - targetBounds.top)
         val bottomDiff = abs(currentBounds.bottom - targetBounds.bottom)
@@ -154,11 +168,11 @@ internal class LetterboxDetector(
         }
         currentBounds = CropBounds(
             // Snap immediately when bars shrink/disappear so active video is never clipped;
-            // smoothly ease in when bars grow.
-            top = if (targetBounds.top < currentBounds.top) targetBounds.top else lerp(currentBounds.top, targetBounds.top, smoothingSpeed),
-            bottom = if (targetBounds.bottom < currentBounds.bottom) targetBounds.bottom else lerp(currentBounds.bottom, targetBounds.bottom, smoothingSpeed),
-            left = if (targetBounds.left < currentBounds.left) targetBounds.left else lerp(currentBounds.left, targetBounds.left, smoothingSpeed),
-            right = if (targetBounds.right < currentBounds.right) targetBounds.right else lerp(currentBounds.right, targetBounds.right, smoothingSpeed)
+            // smoothly ease in when bars grow at an FPS-independent rate.
+            top = if (targetBounds.top < currentBounds.top) targetBounds.top else lerp(currentBounds.top, targetBounds.top, effectiveSpeed),
+            bottom = if (targetBounds.bottom < currentBounds.bottom) targetBounds.bottom else lerp(currentBounds.bottom, targetBounds.bottom, effectiveSpeed),
+            left = if (targetBounds.left < currentBounds.left) targetBounds.left else lerp(currentBounds.left, targetBounds.left, effectiveSpeed),
+            right = if (targetBounds.right < currentBounds.right) targetBounds.right else lerp(currentBounds.right, targetBounds.right, effectiveSpeed)
         )
         return currentBounds
     }
@@ -280,7 +294,7 @@ internal class LetterboxDetector(
         }
 
         // Smooth reframing runs on every frame regardless of throttling
-        return smoothBounds()
+        return smoothBounds(nowMs)
     }
 
     private fun computeXOffset(index: Int, size: Int): Float {
@@ -1203,10 +1217,14 @@ internal class LetterboxDetector(
         xOffsetIndex = 0
         lastDetectionTimeMs = -1L
         lastChangeTimeMs = -1L
+        lastSmoothTimeMs = -1L
         currentThrottleMs = 0L
     }
 
     private companion object {
+        const val REFERENCE_FPS = 30f
+        const val MIN_SMOOTH_INTERVAL_MS = 4L
+        const val MAX_SMOOTH_INTERVAL_MS = 250L
         const val SCANLINES_AMOUNT = 5
         const val MIN_DIMENSION = 16
         const val MAX_COLOR_SAMPLES = 160

@@ -137,60 +137,60 @@ internal fun AmbientBasicSettingsSection(
     // Blur Radius
     AmbientSliderItem(
         label = stringResource(R.string.ambient_blur),
-        valueText = AmbientSettingsFormatters.formatWholePercent(config.blur),
         value = config.blur,
         onValueChange = { v -> updateConfig { it.copy(blur = v) } },
         valueRange = 0f..100f,
+        formatValue = AmbientSettingsFormatters::formatWholePercent,
         colors = colors
     )
 
     // Brightness
     AmbientSliderItem(
         label = stringResource(R.string.ambient_brightness),
-        valueText = AmbientSettingsFormatters.formatFractionPercent(config.brightness),
         value = config.brightness,
         onValueChange = { v -> updateConfig { it.copy(brightness = v) } },
         valueRange = 0f..2.0f,
+        formatValue = AmbientSettingsFormatters::formatFractionPercent,
         colors = colors
     )
 
     // Vibrance
     AmbientSliderItem(
         label = stringResource(R.string.ambient_vibrance),
-        valueText = AmbientSettingsFormatters.formatFractionPercent(config.vibrance),
         value = config.vibrance,
         onValueChange = { v -> updateConfig { it.copy(vibrance = v) } },
-        valueRange = 0f..1f,
+        valueRange = -1f..1f,
+        formatValue = AmbientSettingsFormatters::formatFractionPercent,
         colors = colors
     )
 
     // Spread Limit
     AmbientSliderItem(
         label = stringResource(R.string.ambient_spread_limit),
-        valueText = AmbientSettingsFormatters.formatMultiplier(config.spreadLimit),
         value = config.spreadLimit,
         onValueChange = { v -> updateConfig { it.copy(spreadLimit = v) } },
         valueRange = 0f..2.5f,
+        formatValue = AmbientSettingsFormatters::formatMultiplier,
         colors = colors
     )
 
     // Edge Size
     AmbientSliderItem(
         label = stringResource(R.string.ambient_edge_size),
-        valueText = AmbientSettingsFormatters.formatFractionPercent(config.edgeSize),
         value = config.edgeSize,
         onValueChange = { v -> updateConfig { it.copy(edgeSize = v) } },
         valueRange = 0f..0.50f,
+        formatValue = AmbientSettingsFormatters::formatFractionPercent,
         colors = colors
     )
 
     // Flicker Reduction (Smoothing)
     AmbientSliderItem(
         label = stringResource(R.string.ambient_flicker_reduction),
-        valueText = "${config.flickerReduction}%",
         value = config.flickerReduction.toFloat(),
         onValueChange = { v -> updateConfig { it.copy(flickerReduction = v.roundToInt()) } },
         valueRange = 0f..100f,
+        formatValue = AmbientSettingsFormatters::formatWholePercent,
         colors = colors
     )
 }
@@ -317,10 +317,10 @@ internal fun AmbientAdvancedSettingsSection(
 
             AmbientSliderItem(
                 label = stringResource(R.string.ambient_contrast),
-                valueText = AmbientSettingsFormatters.formatFractionPercent(config.contrast),
                 value = config.contrast,
                 onValueChange = { v -> updateConfig { it.copy(contrast = v) } },
                 valueRange = 0.5f..1.5f,
+                formatValue = AmbientSettingsFormatters::formatFractionPercent,
                 colors = colors
             )
 
@@ -391,19 +391,19 @@ internal fun AmbientAdvancedSettingsSection(
 
             AmbientSliderItem(
                 label = stringResource(R.string.ambient_fade_start),
-                valueText = AmbientSettingsFormatters.formatFractionPercent(config.fadeStart),
                 value = config.fadeStart,
                 onValueChange = { v -> updateConfig { it.copy(fadeStart = v) } },
                 valueRange = 0.0f..0.40f,
+                formatValue = AmbientSettingsFormatters::formatFractionPercent,
                 colors = colors
             )
 
             AmbientSliderItem(
                 label = stringResource(R.string.ambient_fade_curve),
-                valueText = AmbientSettingsFormatters.formatRoundedInt(config.fadeCurve),
                 value = config.fadeCurve,
                 onValueChange = { v -> updateConfig { it.copy(fadeCurve = v) } },
                 valueRange = 10f..70f,
+                formatValue = AmbientSettingsFormatters::formatRoundedInt,
                 colors = colors
             )
         }

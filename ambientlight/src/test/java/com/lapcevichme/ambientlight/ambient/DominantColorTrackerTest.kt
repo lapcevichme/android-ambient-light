@@ -77,4 +77,27 @@ class DominantColorTrackerTest {
         assertEquals(20, red(afterReset!!))
         assertEquals(220, blue(afterReset))
     }
+
+    @Test
+    fun smoothing_isTimeBasedAndMatchesAcross30And60Fps() {
+        val tracker30 = DominantColorTracker()
+        val tracker60 = DominantColorTracker()
+        val dark = IntArray(8 * 8) { rgb(0, 0, 0) }
+        val bright = IntArray(8 * 8) { rgb(255, 255, 255) }
+
+        tracker30.update(dark, 8, 8, CropBounds(), frameTimeMs = 0L)
+        tracker60.update(dark, 8, 8, CropBounds(), frameTimeMs = 0L)
+
+        // Advance both trackers by ~333ms: 10 frames @ 30fps vs 20 frames @ 60fps
+        for (i in 1..10) {
+            tracker30.update(bright, 8, 8, CropBounds(), frameTimeMs = (i * 1000L) / 30L)
+        }
+        for (i in 1..20) {
+            tracker60.update(bright, 8, 8, CropBounds(), frameTimeMs = (i * 1000L) / 60L)
+        }
+
+        assertEquals(tracker30.lastAvgR, tracker60.lastAvgR, 1.5f)
+        assertEquals(tracker30.lastAvgG, tracker60.lastAvgG, 1.5f)
+        assertEquals(tracker30.lastAvgB, tracker60.lastAvgB, 1.5f)
+    }
 }
