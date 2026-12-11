@@ -1,6 +1,10 @@
 [versions]
 agp = "9.4.1"
 coreKtx = "1.19.1"
+coreKtxLib = "1.15.0"
+composeUiLib = "1.8.3"
+composeMaterialIconsLib = "1.7.8"
+composeMaterial3Lib = "1.3.1"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
@@ -18,6 +22,12 @@ androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplaye
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-core-ktx-lib = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtxLib" }
+androidx-compose-ui-lib = { group = "androidx.compose.ui", name = "ui", version.ref = "composeUiLib" }
+androidx-compose-ui-graphics-lib = { group = "androidx.compose.ui", name = "ui-graphics", version.ref = "composeUiLib" }
+androidx-compose-foundation-lib = { group = "androidx.compose.foundation", name = "foundation", version.ref = "composeUiLib" }
+androidx-compose-material3-lib = { group = "androidx.compose.material3", name = "material3", version.ref = "composeMaterial3Lib" }
+androidx-compose-material-icons-core-lib = { group = "androidx.compose.material", name = "material-icons-core", version.ref = "composeMaterialIconsLib" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }

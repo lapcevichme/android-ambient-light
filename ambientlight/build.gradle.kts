@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
@@ -6,9 +8,7 @@ plugins {
 
 android {
     namespace = "com.lapcevichme.ambientlight"
-    compileSdk {
-        version = release(37)
-    }
+    compileSdk = 35
 
     defaultConfig {
         minSdk = 24
@@ -41,15 +41,19 @@ android {
 
 kotlin {
     explicitApi()
+    compilerOptions {
+        apiVersion.set(KotlinVersion.KOTLIN_2_0)
+        languageVersion.set(KotlinVersion.KOTLIN_2_0)
+    }
 }
 
 dependencies {
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.core)
-    implementation(libs.androidx.core.ktx)
+    api(libs.androidx.compose.ui.lib)
+    api(libs.androidx.compose.ui.graphics.lib)
+    api(libs.androidx.compose.foundation.lib)
+    implementation(libs.androidx.compose.material3.lib)
+    implementation(libs.androidx.compose.material.icons.core.lib)
+    implementation(libs.androidx.core.ktx.lib)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
