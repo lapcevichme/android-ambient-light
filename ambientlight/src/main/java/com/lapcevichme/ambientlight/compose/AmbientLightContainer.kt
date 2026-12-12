@@ -16,11 +16,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
@@ -245,14 +247,40 @@ public val LocalAmbientBackdropView: ProvidableCompositionLocal<AmbientBackdropV
 /**
  * Top-level Composable container placing [AmbientBackdropView] behind user content
  * and automatically keeping light parameters synchronized.
+ *
+ * @param state State holder driving all ambient light rendering and capture parameters.
+ * @param modifier Modifier applied to the outer container [Box].
+ * @param backdropView Backing [AmbientBackdropView]; defaults to a remembered instance.
+ * @param onDominantColorChanged Optional callback invoked on the main thread whenever the
+ *   dominant video color updates (useful for tinting chrome, controls, or system bars).
+ * @param content Foreground content rendered above the ambient backdrop.
  */
 @Composable
 public fun AmbientLightContainer(
     state: AmbientLightState,
     modifier: Modifier = Modifier,
     backdropView: AmbientBackdropView = rememberAmbientBackdropView(),
+    onDominantColorChanged: ((Color) -> Unit)? = null,
     content: @Composable BoxScope.(backdropView: AmbientBackdropView) -> Unit
 ) {
+    val hasDominantColorCallback = onDominantColorChanged != null
+    val currentOnDominantColorChanged by rememberUpdatedState(onDominantColorChanged)
+    DisposableEffect(backdropView, hasDominantColorCallback) {
+        if (!hasDominantColorCallback) {
+            onDispose {}
+        } else {
+            val listener: (Int) -> Unit = { argb ->
+                currentOnDominantColorChanged?.invoke(Color(argb))
+            }
+            backdropView.onDominantColorListener = listener
+            onDispose {
+                if (backdropView.onDominantColorListener === listener) {
+                    backdropView.onDominantColorListener = null
+                }
+            }
+        }
+    }
+
     Box(modifier = modifier) {
         // LAYER 0: Ambient Backdrop View matching container bounds
         key(backdropView) {

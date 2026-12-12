@@ -33,10 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lapcevichme.ambientlight.R
 import com.lapcevichme.ambientlight.compose.AmbientLightState
 import kotlinx.coroutines.launch
 
@@ -78,7 +76,8 @@ public fun AmbientSettingsBottomSheet(
     state: AmbientLightState,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    colors: AmbientSheetColors = AmbientSheetColors.Default
+    colors: AmbientSheetColors = AmbientSheetColors.Default,
+    strings: AmbientSheetStrings = AmbientSheetStrings.default()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -104,6 +103,7 @@ public fun AmbientSettingsBottomSheet(
             config = state.toConfig(),
             onConfigChange = onConfigChange,
             colors = colors,
+            strings = strings,
             onClose = {
                 coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                     if (!sheetState.isVisible) {
@@ -129,7 +129,8 @@ public fun AmbientSettingsBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     colors: AmbientSheetColors = AmbientSheetColors.Default,
-    onResetDefaults: (() -> Unit)? = { onConfigChange(AmbientConfig.Default) }
+    onResetDefaults: (() -> Unit)? = { onConfigChange(AmbientConfig.Default) },
+    strings: AmbientSheetStrings = AmbientSheetStrings.default()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -153,6 +154,7 @@ public fun AmbientSettingsBottomSheet(
             config = config,
             onConfigChange = onConfigChange,
             colors = colors,
+            strings = strings,
             onClose = {
                 coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                     if (!sheetState.isVisible) {
@@ -285,7 +287,8 @@ public fun AmbientSettingsContent(
     modifier: Modifier = Modifier,
     colors: AmbientSheetColors = AmbientSheetColors.Default,
     onClose: (() -> Unit)? = null,
-    onResetDefaults: (() -> Unit)? = { onConfigChange(AmbientConfig.Default) }
+    onResetDefaults: (() -> Unit)? = { onConfigChange(AmbientConfig.Default) },
+    strings: AmbientSheetStrings = AmbientSheetStrings.default()
 ) {
     var isAdvancedExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -305,7 +308,7 @@ public fun AmbientSettingsContent(
             .navigationBarsPadding()
     ) {
         // Fixed Header (dragging from the header never fights verticalScroll)
-        AmbientSettingsHeader(colors = colors, onClose = onClose)
+        AmbientSettingsHeader(colors = colors, strings = strings, onClose = onClose)
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -319,7 +322,8 @@ public fun AmbientSettingsContent(
             AmbientEnableToggleCard(
                 isEnabled = config.isEnabled,
                 onEnabledChange = { v -> updateConfig { it.copy(isEnabled = v) } },
-                colors = colors
+                colors = colors,
+                strings = strings
             )
 
             AnimatedVisibility(
@@ -331,7 +335,8 @@ public fun AmbientSettingsContent(
                     AmbientBasicSettingsSection(
                         config = config,
                         updateConfig = updateConfig,
-                        colors = colors
+                        colors = colors,
+                        strings = strings
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -341,7 +346,8 @@ public fun AmbientSettingsContent(
                         onToggleExpanded = { isAdvancedExpanded = !isAdvancedExpanded },
                         config = config,
                         updateConfig = updateConfig,
-                        colors = colors
+                        colors = colors,
+                        strings = strings
                     )
                 }
             }
@@ -355,7 +361,7 @@ public fun AmbientSettingsContent(
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Text(
-                        text = stringResource(R.string.ambient_reset_defaults),
+                        text = strings.resetDefaults,
                         color = colors.secondaryContentColor,
                         fontSize = 12.sp
                     )

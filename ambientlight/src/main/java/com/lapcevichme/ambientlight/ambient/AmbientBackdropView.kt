@@ -573,12 +573,18 @@ public class AmbientBackdropView @JvmOverloads constructor(
         val vHeight = (lastPixelBottom - lastPixelTop).coerceAtLeast(1f)
         val reach = maxOf(vWidth, vHeight) * 1.1f * safeSpread
 
-        val left = if (directionLeft) lastPixelLeft - reach else lastPixelLeft
-        val top = if (directionTop) lastPixelTop - reach else lastPixelTop
-        val right = if (directionRight) lastPixelRight + reach else lastPixelRight
-        val bottom = if (directionBottom) lastPixelBottom + reach else lastPixelBottom
+        val viewW = width.toFloat()
+        val viewH = height.toFloat()
+        val left = (if (directionLeft) lastPixelLeft - reach else lastPixelLeft).coerceIn(0f, viewW)
+        val top = (if (directionTop) lastPixelTop - reach else lastPixelTop).coerceIn(0f, viewH)
+        val right = (if (directionRight) lastPixelRight + reach else lastPixelRight).coerceIn(0f, viewW)
+        val bottom = (if (directionBottom) lastPixelBottom + reach else lastPixelBottom).coerceIn(0f, viewH)
 
-        glowBoundsRect.set(left, top, right, bottom)
+        if (right > left && bottom > top) {
+            glowBoundsRect.set(left, top, right, bottom)
+        } else {
+            glowBoundsRect.setEmpty()
+        }
         refreshFallbackBuffer()
     }
 
@@ -899,6 +905,7 @@ public class AmbientBackdropView @JvmOverloads constructor(
             if (!spreadLimit.isFinite() || spreadLimit <= 0f) return
             shader.updateResolution(targetWidth.toFloat(), targetHeight.toFloat())
             if (hasVideoPosition) {
+                if (glowBoundsRect.isEmpty) return
                 val left = (glowBoundsRect.left * scaleX - 2f).coerceIn(0f, targetWidth.toFloat())
                 val top = (glowBoundsRect.top * scaleY - 2f).coerceIn(0f, targetHeight.toFloat())
                 val right = (glowBoundsRect.right * scaleX + 2f).coerceIn(0f, targetWidth.toFloat())

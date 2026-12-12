@@ -29,16 +29,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lapcevichme.ambientlight.R
 import kotlin.math.roundToInt
 
 @Composable
 internal fun AmbientSettingsHeader(
     colors: AmbientSheetColors,
+    strings: AmbientSheetStrings,
     onClose: (() -> Unit)?
 ) {
     Row(
@@ -54,13 +53,13 @@ internal fun AmbientSettingsHeader(
         Spacer(modifier = Modifier.size(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.ambient_title),
+                text = strings.title,
                 color = colors.contentColor,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = stringResource(R.string.ambient_subtitle),
+                text = strings.subtitle,
                 color = colors.secondaryContentColor,
                 fontSize = 12.sp
             )
@@ -69,7 +68,7 @@ internal fun AmbientSettingsHeader(
             IconButton(onClick = onClose) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.ambient_close),
+                    contentDescription = strings.close,
                     tint = colors.contentColor
                 )
             }
@@ -81,7 +80,8 @@ internal fun AmbientSettingsHeader(
 internal fun AmbientEnableToggleCard(
     isEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
-    colors: AmbientSheetColors
+    colors: AmbientSheetColors,
+    strings: AmbientSheetStrings
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -98,16 +98,16 @@ internal fun AmbientEnableToggleCard(
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = stringResource(R.string.ambient_enable),
+                    text = strings.enable,
                     color = colors.contentColor,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = if (isEnabled) {
-                        stringResource(R.string.ambient_status_active)
+                        strings.statusActive
                     } else {
-                        stringResource(R.string.ambient_status_disabled)
+                        strings.statusDisabled
                     },
                     color = if (isEnabled) colors.statusActiveColor else colors.secondaryContentColor,
                     fontSize = 12.sp
@@ -126,17 +126,18 @@ internal fun AmbientEnableToggleCard(
 internal fun AmbientBasicSettingsSection(
     config: AmbientConfig,
     updateConfig: ((AmbientConfig) -> AmbientConfig) -> Unit,
-    colors: AmbientSheetColors
+    colors: AmbientSheetColors,
+    strings: AmbientSheetStrings
 ) {
     AmbientSectionHeader(
-        title = stringResource(R.string.ambient_section_basic),
+        title = strings.sectionBasic,
         colors = colors,
         bottomPadding = 8.dp
     )
 
     // Blur Radius
     AmbientSliderItem(
-        label = stringResource(R.string.ambient_blur),
+        label = strings.blur,
         value = config.blur,
         onValueChange = { v -> updateConfig { it.copy(blur = v) } },
         valueRange = 0f..100f,
@@ -146,7 +147,7 @@ internal fun AmbientBasicSettingsSection(
 
     // Brightness
     AmbientSliderItem(
-        label = stringResource(R.string.ambient_brightness),
+        label = strings.brightness,
         value = config.brightness,
         onValueChange = { v -> updateConfig { it.copy(brightness = v) } },
         valueRange = 0f..2.0f,
@@ -156,7 +157,7 @@ internal fun AmbientBasicSettingsSection(
 
     // Vibrance
     AmbientSliderItem(
-        label = stringResource(R.string.ambient_vibrance),
+        label = strings.vibrance,
         value = config.vibrance,
         onValueChange = { v -> updateConfig { it.copy(vibrance = v) } },
         valueRange = -1f..1f,
@@ -166,7 +167,7 @@ internal fun AmbientBasicSettingsSection(
 
     // Spread Limit
     AmbientSliderItem(
-        label = stringResource(R.string.ambient_spread_limit),
+        label = strings.spreadLimit,
         value = config.spreadLimit,
         onValueChange = { v -> updateConfig { it.copy(spreadLimit = v) } },
         valueRange = 0f..2.5f,
@@ -176,7 +177,7 @@ internal fun AmbientBasicSettingsSection(
 
     // Edge Size
     AmbientSliderItem(
-        label = stringResource(R.string.ambient_edge_size),
+        label = strings.edgeSize,
         value = config.edgeSize,
         onValueChange = { v -> updateConfig { it.copy(edgeSize = v) } },
         valueRange = 0f..0.50f,
@@ -186,7 +187,7 @@ internal fun AmbientBasicSettingsSection(
 
     // Flicker Reduction (Smoothing)
     AmbientSliderItem(
-        label = stringResource(R.string.ambient_flicker_reduction),
+        label = strings.flickerReduction,
         value = config.flickerReduction.toFloat(),
         onValueChange = { v -> updateConfig { it.copy(flickerReduction = v.roundToInt()) } },
         valueRange = 0f..100f,
@@ -201,7 +202,8 @@ internal fun AmbientAdvancedSettingsSection(
     onToggleExpanded: () -> Unit,
     config: AmbientConfig,
     updateConfig: ((AmbientConfig) -> AmbientConfig) -> Unit,
-    colors: AmbientSheetColors
+    colors: AmbientSheetColors,
+    strings: AmbientSheetStrings
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -234,13 +236,13 @@ internal fun AmbientAdvancedSettingsSection(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = stringResource(R.string.ambient_section_advanced),
+                        text = strings.sectionAdvanced,
                         color = colors.contentColor,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = stringResource(R.string.ambient_section_advanced_desc),
+                        text = strings.sectionAdvancedDesc,
                         color = colors.secondaryContentColor,
                         fontSize = 11.sp
                     )
@@ -269,7 +271,7 @@ internal fun AmbientAdvancedSettingsSection(
         ) {
             // Section: DIRECTIONS
             AmbientSectionHeader(
-                title = stringResource(R.string.ambient_section_directions),
+                title = strings.sectionDirections,
                 colors = colors,
                 bottomPadding = 8.dp
             )
@@ -278,28 +280,28 @@ internal fun AmbientAdvancedSettingsSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DirectionChip(
-                    label = stringResource(R.string.ambient_direction_top),
+                    label = strings.directionTop,
                     checked = config.directionTop,
                     onCheckedChange = { v -> updateConfig { it.copy(directionTop = v) } },
                     colors = colors,
                     modifier = Modifier.weight(1f)
                 )
                 DirectionChip(
-                    label = stringResource(R.string.ambient_direction_bottom),
+                    label = strings.directionBottom,
                     checked = config.directionBottom,
                     onCheckedChange = { v -> updateConfig { it.copy(directionBottom = v) } },
                     colors = colors,
                     modifier = Modifier.weight(1f)
                 )
                 DirectionChip(
-                    label = stringResource(R.string.ambient_direction_left),
+                    label = strings.directionLeft,
                     checked = config.directionLeft,
                     onCheckedChange = { v -> updateConfig { it.copy(directionLeft = v) } },
                     colors = colors,
                     modifier = Modifier.weight(1f)
                 )
                 DirectionChip(
-                    label = stringResource(R.string.ambient_direction_right),
+                    label = strings.directionRight,
                     checked = config.directionRight,
                     onCheckedChange = { v -> updateConfig { it.copy(directionRight = v) } },
                     colors = colors,
@@ -311,12 +313,12 @@ internal fun AmbientAdvancedSettingsSection(
 
             // Section: CONTRAST & OLED
             AmbientSectionHeader(
-                title = stringResource(R.string.ambient_section_filters),
+                title = strings.sectionFilters,
                 colors = colors
             )
 
             AmbientSliderItem(
-                label = stringResource(R.string.ambient_contrast),
+                label = strings.contrast,
                 value = config.contrast,
                 onValueChange = { v -> updateConfig { it.copy(contrast = v) } },
                 valueRange = 0.5f..1.5f,
@@ -325,8 +327,8 @@ internal fun AmbientAdvancedSettingsSection(
             )
 
             AmbientSwitchItem(
-                title = stringResource(R.string.ambient_oled_mode),
-                description = stringResource(R.string.ambient_oled_mode_desc),
+                title = strings.oledMode,
+                description = strings.oledModeDesc,
                 checked = config.isOledMode,
                 onCheckedChange = { v -> updateConfig { it.copy(isOledMode = v) } },
                 colors = colors
@@ -335,8 +337,8 @@ internal fun AmbientAdvancedSettingsSection(
             Spacer(modifier = Modifier.height(14.dp))
 
             AmbientSwitchItem(
-                title = stringResource(R.string.ambient_directional_blur),
-                description = stringResource(R.string.ambient_directional_blur_desc),
+                title = strings.directionalBlur,
+                description = strings.directionalBlurDesc,
                 checked = config.directionalBlur,
                 onCheckedChange = { v -> updateConfig { it.copy(directionalBlur = v) } },
                 colors = colors
@@ -346,13 +348,13 @@ internal fun AmbientAdvancedSettingsSection(
 
             // Section: BLACK BARS / LETTERBOX
             AmbientSectionHeader(
-                title = stringResource(R.string.ambient_section_bars),
+                title = strings.sectionBars,
                 colors = colors
             )
 
             AmbientSwitchItem(
-                title = stringResource(R.string.ambient_letterbox),
-                description = stringResource(R.string.ambient_letterbox_desc),
+                title = strings.letterbox,
+                description = strings.letterboxDesc,
                 checked = config.detectLetterbox,
                 onCheckedChange = { v -> updateConfig { it.copy(detectLetterbox = v) } },
                 colors = colors
@@ -361,8 +363,8 @@ internal fun AmbientAdvancedSettingsSection(
             Spacer(modifier = Modifier.height(14.dp))
 
             AmbientSwitchItem(
-                title = stringResource(R.string.ambient_pillarbox),
-                description = stringResource(R.string.ambient_pillarbox_desc),
+                title = strings.pillarbox,
+                description = strings.pillarboxDesc,
                 checked = config.detectPillarbox,
                 onCheckedChange = { v -> updateConfig { it.copy(detectPillarbox = v) } },
                 colors = colors
@@ -372,8 +374,8 @@ internal fun AmbientAdvancedSettingsSection(
                 Column {
                     Spacer(modifier = Modifier.height(14.dp))
                     AmbientSwitchItem(
-                        title = stringResource(R.string.ambient_crop_letterbox),
-                        description = stringResource(R.string.ambient_crop_letterbox_desc),
+                        title = strings.cropLetterbox,
+                        description = strings.cropLetterboxDesc,
                         checked = config.cropLetterbox,
                         onCheckedChange = { v -> updateConfig { it.copy(cropLetterbox = v) } },
                         colors = colors
@@ -385,12 +387,12 @@ internal fun AmbientAdvancedSettingsSection(
 
             // Section: SPREAD FADE CURVE
             AmbientSectionHeader(
-                title = stringResource(R.string.ambient_section_fade),
+                title = strings.sectionFade,
                 colors = colors
             )
 
             AmbientSliderItem(
-                label = stringResource(R.string.ambient_fade_start),
+                label = strings.fadeStart,
                 value = config.fadeStart,
                 onValueChange = { v -> updateConfig { it.copy(fadeStart = v) } },
                 valueRange = 0.0f..0.40f,
@@ -399,7 +401,7 @@ internal fun AmbientAdvancedSettingsSection(
             )
 
             AmbientSliderItem(
-                label = stringResource(R.string.ambient_fade_curve),
+                label = strings.fadeCurve,
                 value = config.fadeCurve,
                 onValueChange = { v -> updateConfig { it.copy(fadeCurve = v) } },
                 valueRange = 10f..70f,
