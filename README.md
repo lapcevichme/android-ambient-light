@@ -52,7 +52,7 @@ Add the dependency to your module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.github.lapcevichme:android-ambient-light:1.2.0")
+    implementation("com.github.lapcevichme:android-ambient-light:1.3.0")
 }
 ```
 
