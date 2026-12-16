@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -115,6 +117,45 @@ internal fun AmbientEnableToggleCard(
                 checked = isEnabled,
                 onCheckedChange = onEnabledChange,
                 colors = ambientSwitchColors(colors),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AmbientPresetsSection(
+    config: AmbientConfig,
+    onSelectPreset: (AmbientConfig) -> Unit,
+    colors: AmbientSheetColors,
+    strings: AmbientSheetStrings,
+) {
+    val presets = listOf(
+        strings.presetDefault to AmbientConfig.Default,
+        strings.presetSubtle to AmbientConfig.Subtle,
+        strings.presetCinema to AmbientConfig.Cinema,
+        strings.presetVivid to AmbientConfig.Vivid,
+        strings.presetBattery to AmbientConfig.BatterySaver,
+    )
+
+    AmbientSectionHeader(
+        title = strings.sectionPresets,
+        colors = colors,
+        bottomPadding = 8.dp,
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        presets.forEach { (label, preset) ->
+            DirectionChip(
+                label = label,
+                checked = config == preset,
+                onCheckedChange = { onSelectPreset(preset) },
+                colors = colors,
+                horizontalPadding = 12.dp,
             )
         }
     }

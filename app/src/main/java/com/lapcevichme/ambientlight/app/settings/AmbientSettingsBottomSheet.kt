@@ -156,6 +156,15 @@ fun AmbientSettingsContent(
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 Column(modifier = Modifier.padding(top = 16.dp)) {
+                    AmbientPresetsSection(
+                        config = config,
+                        onSelectPreset = currentOnConfigChange,
+                        colors = colors,
+                        strings = strings,
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     AmbientBasicSettingsSection(
                         config = config,
                         updateConfig = updateConfig,

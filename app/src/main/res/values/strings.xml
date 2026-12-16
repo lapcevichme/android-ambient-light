@@ -89,6 +89,12 @@
     <string name="ambient_enable">Enable ambient light</string>
     <string name="ambient_status_active">Glow active</string>
     <string name="ambient_status_disabled">Effect disabled</string>
+    <string name="ambient_section_presets">PRESETS</string>
+    <string name="ambient_preset_default">Default</string>
+    <string name="ambient_preset_subtle">Subtle</string>
+    <string name="ambient_preset_cinema">Cinema</string>
+    <string name="ambient_preset_vivid">Vivid</string>
+    <string name="ambient_preset_battery">Eco</string>
     <string name="ambient_section_basic">BASIC SETTINGS</string>
     <string name="ambient_blur">Blur</string>
     <string name="ambient_brightness">Brightness</string>

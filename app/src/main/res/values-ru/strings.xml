@@ -89,6 +89,12 @@
     <string name="ambient_enable">Включить подсветку</string>
     <string name="ambient_status_active">Свечение активно</string>
     <string name="ambient_status_disabled">Эффект отключен</string>
+    <string name="ambient_section_presets">ПРЕСЕТЫ</string>
+    <string name="ambient_preset_default">Стандарт</string>
+    <string name="ambient_preset_subtle">Мягкий</string>
+    <string name="ambient_preset_cinema">Кино</string>
+    <string name="ambient_preset_vivid">Яркий</string>
+    <string name="ambient_preset_battery">Эко</string>
     <string name="ambient_section_basic">ОСНОВНЫЕ ПАРАМЕТРЫ</string>
     <string name="ambient_blur">Размытие лучей</string>
     <string name="ambient_brightness">Яркость</string>

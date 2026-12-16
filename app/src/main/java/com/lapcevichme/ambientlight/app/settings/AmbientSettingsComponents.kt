@@ -104,6 +104,7 @@ internal fun DirectionChip(
     onCheckedChange: (Boolean) -> Unit,
     colors: AmbientSheetColors,
     modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 6.dp,
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
@@ -112,7 +113,7 @@ internal fun DirectionChip(
         modifier = modifier.clickable { onCheckedChange(!checked) },
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
