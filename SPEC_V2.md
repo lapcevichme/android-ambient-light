@@ -345,7 +345,7 @@ Execute phases sequentially. Every phase must pass all verification commands fro
    - Add `ImageBitmap` support for static/dynamic image backdrops.
 5. **Phase 5 — Sample App Migration & Cleanup**
    - Move `AmbientSettingsBottomSheet`, `AmbientSettingsComponents`, `AmbientSettingsSections`, `AmbientSheetStrings`, and settings string resources (`values/strings.xml`, `values-ru/strings.xml`) into `:app`.
-   - Move `AmbientBackdropViewRenderTest.kt` (and `AmbientTestHostActivity.kt`) from `:ambientlight/src/androidTest/` into `:ambientlight-core/src/androidTest/`.
+   - Move `AmbientBackdropViewRenderTest.kt` (and `AmbientTestHostActivity.kt`) from `:ambientlight/src/androidTest/` into `:ambientlight-core/src/androidTest/`, and add `AmbientConfigParcelableTest.kt` testing `writeToParcel` / `CREATOR.createFromParcel` on a real `android.os.Parcel`.
    - Lower `:app` `minSdk` from `28` to `24` (matching the library) and guard/fix any API 25–28 calls in `:app` so the demo builds and runs cleanly on API 24+.
    - Migrate `:app` scenes and instrumentation/e2e tests to `v2` API; remove old `:ambientlight` module.
    - Finalize `.api` dumps (`./gradlew apiDump`) and run full verification (`test`, `compileReleaseKotlin`, `apiCheck`).

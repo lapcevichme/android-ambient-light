@@ -1,3 +1,41 @@
+public final class io/github/lapcevichme/ambientlight/AmbientBackdropView : android/view/View {
+	public fun <init> (Landroid/content/Context;)V
+	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
+	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;I)V
+	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun applyConfig (Lio/github/lapcevichme/ambientlight/AmbientConfig;)V
+	public final fun attachSource (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;)V
+	public final fun attachSurfaceView (Landroid/view/SurfaceView;)V
+	public final fun attachSurfaceView (Landroid/view/SurfaceView;I)V
+	public final fun attachSurfaceView (Landroid/view/SurfaceView;II)V
+	public static synthetic fun attachSurfaceView$default (Lio/github/lapcevichme/ambientlight/AmbientBackdropView;Landroid/view/SurfaceView;IIILjava/lang/Object;)V
+	public final fun attachTextureView (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;)V
+	public final fun attachTextureView (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;I)V
+	public final fun attachTextureView (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;II)V
+	public static synthetic fun attachTextureView$default (Lio/github/lapcevichme/ambientlight/AmbientBackdropView;Lio/github/lapcevichme/ambientlight/InterceptingTextureView;IIILjava/lang/Object;)V
+	public final fun detachSource (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;)V
+	public static synthetic fun detachSource$default (Lio/github/lapcevichme/ambientlight/AmbientBackdropView;Lio/github/lapcevichme/ambientlight/AmbientFrameSource;ILjava/lang/Object;)V
+	public final fun detachSurfaceView ()V
+	public final fun detachSurfaceView (Landroid/view/SurfaceView;)V
+	public static synthetic fun detachSurfaceView$default (Lio/github/lapcevichme/ambientlight/AmbientBackdropView;Landroid/view/SurfaceView;ILjava/lang/Object;)V
+	public final fun detachTextureView ()V
+	public final fun detachTextureView (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;)V
+	public static synthetic fun detachTextureView$default (Lio/github/lapcevichme/ambientlight/AmbientBackdropView;Lio/github/lapcevichme/ambientlight/InterceptingTextureView;ILjava/lang/Object;)V
+	public final fun getConfig ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getDetectedCrop ()Lio/github/lapcevichme/ambientlight/AmbientCropBounds;
+	public final fun getDominantColor ()Ljava/lang/Integer;
+	public final fun getFramesProcessed ()J
+	public final fun getOnDetectedCropChanged ()Lkotlin/jvm/functions/Function1;
+	public final fun getOnDominantColorChanged ()Lkotlin/jvm/functions/Function1;
+	public final fun reset ()V
+	public final fun setConfig (Lio/github/lapcevichme/ambientlight/AmbientConfig;)V
+	public final fun setOnDetectedCropChanged (Lkotlin/jvm/functions/Function1;)V
+	public final fun setOnDominantColorChanged (Lkotlin/jvm/functions/Function1;)V
+	public final fun submitFrame (Landroid/graphics/Bitmap;)V
+	public final fun toConfig ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun updateSourceBounds (FFFF)V
+}
+
 public final class io/github/lapcevichme/ambientlight/AmbientConfig : android/os/Parcelable {
 	public static final field CREATOR Landroid/os/Parcelable$Creator;
 	public static final field Companion Lio/github/lapcevichme/ambientlight/AmbientConfig$Companion;
@@ -117,5 +155,92 @@ public final class io/github/lapcevichme/ambientlight/AmbientDirections$Companio
 	public final fun getAll ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
 	public final fun getHorizontal ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
 	public final fun getVertical ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientEngine {
+	public fun <init> (Lio/github/lapcevichme/ambientlight/AmbientConfig;)V
+	public synthetic fun <init> (Lio/github/lapcevichme/ambientlight/AmbientConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun attachSource (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;)V
+	public final fun detachSource (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;)V
+	public static synthetic fun detachSource$default (Lio/github/lapcevichme/ambientlight/AmbientEngine;Lio/github/lapcevichme/ambientlight/AmbientFrameSource;ILjava/lang/Object;)V
+	public final fun draw (Landroid/graphics/Canvas;II)V
+	public final fun getConfig ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getDetectedCrop ()Lio/github/lapcevichme/ambientlight/AmbientCropBounds;
+	public final fun getDominantColor ()Ljava/lang/Integer;
+	public final fun getFramesProcessed ()J
+	public final fun getOnDetectedCropChanged ()Lkotlin/jvm/functions/Function1;
+	public final fun getOnDominantColorChanged ()Lkotlin/jvm/functions/Function1;
+	public final fun getOnFrameReady ()Lkotlin/jvm/functions/Function0;
+	public final fun release ()V
+	public final fun reset ()V
+	public final fun setConfig (Lio/github/lapcevichme/ambientlight/AmbientConfig;)V
+	public final fun setOnDetectedCropChanged (Lkotlin/jvm/functions/Function1;)V
+	public final fun setOnDominantColorChanged (Lkotlin/jvm/functions/Function1;)V
+	public final fun setOnFrameReady (Lkotlin/jvm/functions/Function0;)V
+	public final fun setPaused (Z)V
+	public final fun submitFrame (Landroid/graphics/Bitmap;)V
+	public final fun updateSourceBounds (FFFF)V
+}
+
+public abstract interface class io/github/lapcevichme/ambientlight/AmbientFrameSink {
+	public abstract fun getConfig ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public abstract fun getWorkerHandler ()Landroid/os/Handler;
+	public abstract fun isBarDetectionSettled ()Z
+	public abstract fun submitBitmap (Landroid/graphics/Bitmap;)V
+	public abstract fun submitPixelsFromWorker ([IIIJ)V
+	public abstract fun updateSourceBounds (FFFF)V
+}
+
+public abstract interface class io/github/lapcevichme/ambientlight/AmbientFrameSource {
+	public abstract fun attach (Lio/github/lapcevichme/ambientlight/AmbientFrameSink;)V
+	public abstract fun detach ()V
+	public abstract fun onCropChanged (Lio/github/lapcevichme/ambientlight/AmbientCropBounds;Z)V
+	public abstract fun setPaused (Z)V
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientFrameSource$DefaultImpls {
+	public static fun onCropChanged (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;Lio/github/lapcevichme/ambientlight/AmbientCropBounds;Z)V
+	public static fun setPaused (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;Z)V
+}
+
+public abstract interface class io/github/lapcevichme/ambientlight/AmbientOriginProvider {
+	public abstract fun getOrigin ([F)Z
+}
+
+public final class io/github/lapcevichme/ambientlight/InterceptingTextureView : android/view/TextureView {
+	public fun <init> (Landroid/content/Context;)V
+	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
+	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;I)V
+	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getOnFrameUpdatedListener ()Lkotlin/jvm/functions/Function1;
+	public fun getSurfaceTextureListener ()Landroid/view/TextureView$SurfaceTextureListener;
+	public final fun setOnFrameUpdatedListener (Lkotlin/jvm/functions/Function1;)V
+	public fun setSurfaceTextureListener (Landroid/view/TextureView$SurfaceTextureListener;)V
+}
+
+public final class io/github/lapcevichme/ambientlight/SurfaceViewFrameSource : io/github/lapcevichme/ambientlight/AmbientFrameSource {
+	public fun <init> (Landroid/view/SurfaceView;)V
+	public fun <init> (Landroid/view/SurfaceView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;)V
+	public fun <init> (Landroid/view/SurfaceView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;Z)V
+	public fun <init> (Landroid/view/SurfaceView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;ZI)V
+	public fun <init> (Landroid/view/SurfaceView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;ZII)V
+	public synthetic fun <init> (Landroid/view/SurfaceView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;ZIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun attach (Lio/github/lapcevichme/ambientlight/AmbientFrameSink;)V
+	public fun detach ()V
+	public fun onCropChanged (Lio/github/lapcevichme/ambientlight/AmbientCropBounds;Z)V
+	public fun setPaused (Z)V
+}
+
+public final class io/github/lapcevichme/ambientlight/TextureViewFrameSource : io/github/lapcevichme/ambientlight/AmbientFrameSource {
+	public fun <init> (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;)V
+	public fun <init> (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;)V
+	public fun <init> (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;Z)V
+	public fun <init> (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;ZI)V
+	public fun <init> (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;ZII)V
+	public synthetic fun <init> (Lio/github/lapcevichme/ambientlight/InterceptingTextureView;Lio/github/lapcevichme/ambientlight/AmbientOriginProvider;ZIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun attach (Lio/github/lapcevichme/ambientlight/AmbientFrameSink;)V
+	public fun detach ()V
+	public fun onCropChanged (Lio/github/lapcevichme/ambientlight/AmbientCropBounds;Z)V
+	public fun setPaused (Z)V
 }
 

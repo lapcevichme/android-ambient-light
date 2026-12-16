@@ -94,10 +94,10 @@ internal class LetterboxDetector(
     val isSettled: Boolean get() = currentBounds == targetBounds
 
     /** Latest smoothed crop bounds. */
-    val currentAmbientCropBounds: AmbientCropBounds get() = currentBounds
+    val currentCropBounds: AmbientCropBounds get() = currentBounds
 
     /** Latest unsmoothed target crop bounds (used for instant player view clipping). */
-    val targetAmbientCropBounds: AmbientCropBounds get() = targetBounds
+    val targetCropBounds: AmbientCropBounds get() = targetBounds
 
     private val horizontalState = AxisState()
     private val verticalState = AxisState()

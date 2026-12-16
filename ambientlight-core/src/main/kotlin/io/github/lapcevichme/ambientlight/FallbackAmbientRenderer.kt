@@ -99,7 +99,7 @@ internal class FallbackAmbientRenderer(
             bufferWidth,
             bufferHeight,
             Bitmap.Config.ARGB_8888,
-        ).also { buffers[bufferIndex] = it }
+        )?.also { buffers[bufferIndex] = it } ?: return null
         bufferIndex = bufferIndex xor 1
         buffer.setPixels(pixels, 0, bufferWidth, 0, 0, bufferWidth, bufferHeight)
         return buffer
