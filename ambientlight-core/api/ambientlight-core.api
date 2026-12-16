@@ -1,0 +1,121 @@
+public final class io/github/lapcevichme/ambientlight/AmbientConfig : android/os/Parcelable {
+	public static final field CREATOR Landroid/os/Parcelable$Creator;
+	public static final field Companion Lio/github/lapcevichme/ambientlight/AmbientConfig$Companion;
+	public static final field MAX_FPS_LIMIT I
+	public synthetic fun <init> (ZFFFFFFFFIZZZZZLio/github/lapcevichme/ambientlight/AmbientDirections;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy (Lkotlin/jvm/functions/Function1;)Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public fun describeContents ()I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlur ()F
+	public final fun getBrightness ()F
+	public final fun getContrast ()F
+	public final fun getCropLetterbox ()Z
+	public final fun getDetectLetterbox ()Z
+	public final fun getDetectPillarbox ()Z
+	public final fun getDirectionalBlur ()Z
+	public final fun getDirections ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
+	public final fun getEdgeSize ()F
+	public final fun getFadeCurve ()F
+	public final fun getFadeStart ()F
+	public final fun getFlickerReduction ()I
+	public final fun getMaxFps ()I
+	public final fun getSpreadLimit ()F
+	public final fun getVibrance ()F
+	public fun hashCode ()I
+	public final fun isEnabled ()Z
+	public final fun isOledMode ()Z
+	public final fun newBuilder ()Lio/github/lapcevichme/ambientlight/AmbientConfig$Builder;
+	public fun toString ()Ljava/lang/String;
+	public fun writeToParcel (Landroid/os/Parcel;I)V
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientConfig$Builder {
+	public fun <init> ()V
+	public final fun build ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getBlur ()F
+	public final fun getBrightness ()F
+	public final fun getContrast ()F
+	public final fun getCropLetterbox ()Z
+	public final fun getDetectLetterbox ()Z
+	public final fun getDetectPillarbox ()Z
+	public final fun getDirectionalBlur ()Z
+	public final fun getDirections ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
+	public final fun getEdgeSize ()F
+	public final fun getFadeCurve ()F
+	public final fun getFadeStart ()F
+	public final fun getFlickerReduction ()I
+	public final fun getMaxFps ()I
+	public final fun getSpreadLimit ()F
+	public final fun getVibrance ()F
+	public final fun isEnabled ()Z
+	public final fun isOledMode ()Z
+	public final fun setBlur (F)V
+	public final fun setBrightness (F)V
+	public final fun setContrast (F)V
+	public final fun setCropLetterbox (Z)V
+	public final fun setDetectLetterbox (Z)V
+	public final fun setDetectPillarbox (Z)V
+	public final fun setDirectionalBlur (Z)V
+	public final fun setDirections (Lio/github/lapcevichme/ambientlight/AmbientDirections;)V
+	public final fun setEdgeSize (F)V
+	public final fun setEnabled (Z)V
+	public final fun setFadeCurve (F)V
+	public final fun setFadeStart (F)V
+	public final fun setFlickerReduction (I)V
+	public final fun setMaxFps (I)V
+	public final fun setOledMode (Z)V
+	public final fun setSpreadLimit (F)V
+	public final fun setVibrance (F)V
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientConfig$Companion {
+	public final fun getBatterySaver ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getCinema ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getDefault ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getSubtle ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getVivid ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientConfigKt {
+	public static final fun AmbientConfig (Lkotlin/jvm/functions/Function1;)Lio/github/lapcevichme/ambientlight/AmbientConfig;
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientCropBounds {
+	public static final field Companion Lio/github/lapcevichme/ambientlight/AmbientCropBounds$Companion;
+	public fun <init> ()V
+	public fun <init> (FFFF)V
+	public synthetic fun <init> (FFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBottom ()F
+	public final fun getLeft ()F
+	public final fun getRight ()F
+	public final fun getTop ()F
+	public fun hashCode ()I
+	public final fun isEmpty ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientCropBounds$Companion {
+	public final fun getNone ()Lio/github/lapcevichme/ambientlight/AmbientCropBounds;
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientDirections {
+	public static final field Companion Lio/github/lapcevichme/ambientlight/AmbientDirections$Companion;
+	public fun <init> ()V
+	public fun <init> (ZZZZ)V
+	public synthetic fun <init> (ZZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBottom ()Z
+	public final fun getLeft ()Z
+	public final fun getRight ()Z
+	public final fun getTop ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/lapcevichme/ambientlight/AmbientDirections$Companion {
+	public final fun getAll ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
+	public final fun getHorizontal ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
+	public final fun getVertical ()Lio/github/lapcevichme/ambientlight/AmbientDirections;
+}
+
