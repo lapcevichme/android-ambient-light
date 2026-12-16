@@ -1,0 +1,41 @@
+public final class io/github/lapcevichme/ambientlight/compose/AmbientLightContainerKt {
+	public static final fun AmbientLightContainer (Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;II)V
+	public static final fun getLocalAmbientLightState ()Landroidx/compose/runtime/ProvidableCompositionLocal;
+}
+
+public final class io/github/lapcevichme/ambientlight/compose/AmbientLightState {
+	public static final field $stable I
+	public fun <init> ()V
+	public fun <init> (Lio/github/lapcevichme/ambientlight/AmbientConfig;)V
+	public synthetic fun <init> (Lio/github/lapcevichme/ambientlight/AmbientConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun attachSource (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;)V
+	public final fun detachSource (Lio/github/lapcevichme/ambientlight/AmbientFrameSource;)V
+	public static synthetic fun detachSource$default (Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;Lio/github/lapcevichme/ambientlight/AmbientFrameSource;ILjava/lang/Object;)V
+	public final fun getConfig ()Lio/github/lapcevichme/ambientlight/AmbientConfig;
+	public final fun getDetectedCrop ()Lio/github/lapcevichme/ambientlight/AmbientCropBounds;
+	public final fun getDominantColor-QN2ZGVo ()Landroidx/compose/ui/graphics/Color;
+	public final fun reset ()V
+	public final fun resetToDefaults ()V
+	public final fun setConfig (Lio/github/lapcevichme/ambientlight/AmbientConfig;)V
+	public final fun setPaused (Z)V
+	public final fun submitFrame (Landroid/graphics/Bitmap;)V
+	public final fun submitFrame (Landroidx/compose/ui/graphics/ImageBitmap;)V
+	public final fun updateConfig (Lkotlin/jvm/functions/Function1;)V
+}
+
+public final class io/github/lapcevichme/ambientlight/compose/AmbientLightStateKt {
+	public static final fun rememberAmbientLightState (Lio/github/lapcevichme/ambientlight/AmbientConfig;Landroidx/compose/runtime/Composer;II)Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;
+}
+
+public final class io/github/lapcevichme/ambientlight/compose/AmbientModifiersKt {
+	public static final fun ambientBackdrop (Landroidx/compose/ui/Modifier;Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;)Landroidx/compose/ui/Modifier;
+	public static final fun ambientSourceBounds (Landroidx/compose/ui/Modifier;Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;)Landroidx/compose/ui/Modifier;
+}
+
+public final class io/github/lapcevichme/ambientlight/compose/AmbientVideoSurfaceKt {
+	public static final fun AmbientSurfaceConnector (Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;Landroid/view/SurfaceView;ZIILandroidx/compose/runtime/Composer;II)V
+	public static final fun AmbientSurfaceView (Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;IILjava/lang/Object;Landroidx/compose/runtime/Composer;II)V
+	public static final fun AmbientVideoConnector (Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;Lio/github/lapcevichme/ambientlight/InterceptingTextureView;ZIILandroidx/compose/runtime/Composer;II)V
+	public static final fun AmbientVideoSurface (Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;Lio/github/lapcevichme/ambientlight/compose/AmbientLightState;IILjava/lang/Object;Landroidx/compose/runtime/Composer;II)V
+}
+
