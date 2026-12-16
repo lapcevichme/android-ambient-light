@@ -61,13 +61,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
-import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
+import io.github.lapcevichme.ambientlight.compose.AmbientLightState
+import io.github.lapcevichme.ambientlight.compose.ambientBackdrop
+import io.github.lapcevichme.ambientlight.compose.ambientSourceBounds
 import kotlin.math.roundToInt
 
 @Composable
 fun DraggablePipSceneView(
-    backdropView: AmbientBackdropView,
-    onSyncBackdrop: (AmbientBackdropView) -> Unit,
+    ambientState: AmbientLightState,
     videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
@@ -84,11 +85,13 @@ fun DraggablePipSceneView(
     Scaffold(
         containerColor = Color.Black,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { _ ->
+    ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
                 .background(Color.Black)
+                .ambientBackdrop(ambientState)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -111,12 +114,6 @@ fun DraggablePipSceneView(
             val minY = with(density) { 48.dp.toPx() }
             val maxY = (containerH - pipH - with(density) { 96.dp.toPx() }).coerceAtLeast(minY)
 
-            AndroidView(
-                factory = { backdropView.detachFromParent() },
-                update = onSyncBackdrop,
-                modifier = Modifier.fillMaxSize()
-            )
-
             // Material samples positioned right around the starting player so rays wash over them immediately
             PipMaterialSamplesLayer(
                 centerGap = with(density) { pipH.toDp() } + 36.dp,
@@ -137,6 +134,7 @@ fun DraggablePipSceneView(
                         width = with(density) { actualPipW.toDp() },
                         height = with(density) { pipH.toDp() }
                     )
+                    .ambientSourceBounds(ambientState)
                     .clip(RoundedCornerShape(20.dp))
                     .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
                     .pointerInput(maxX, maxY) {

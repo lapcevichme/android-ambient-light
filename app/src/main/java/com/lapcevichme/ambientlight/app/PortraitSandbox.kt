@@ -44,13 +44,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
-import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
+import io.github.lapcevichme.ambientlight.compose.AmbientLightState
+import io.github.lapcevichme.ambientlight.compose.ambientBackdrop
+import io.github.lapcevichme.ambientlight.compose.ambientSourceBounds
 import kotlinx.coroutines.launch
 
 @Composable
 fun PortraitSandboxView(
-    backdropView: AmbientBackdropView,
-    onSyncBackdrop: (AmbientBackdropView) -> Unit,
+    ambientState: AmbientLightState,
     videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
@@ -96,22 +97,13 @@ fun PortraitSandboxView(
                 .verticalScroll(scrollState)
                 .navigationBarsPadding()
         ) {
-            // STAGE CONTAINER: Houses the Ambient Backdrop and Player + Video metadata.
-            // Scrolls naturally with the page content; no duplicated ghost player.
+            // STAGE CONTAINER: Houses the native Compose Ambient Backdrop and Player + Video metadata.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .wrapContentHeight()
+                    .ambientBackdrop(ambientState)
             ) {
-                // LAYER 0: Ambient Backdrop View matching the video + metadata stage
-                AndroidView(
-                    factory = {
-                        backdropView.detachFromParent()
-                    },
-                    update = onSyncBackdrop,
-                    modifier = Modifier.matchParentSize()
-                )
-
                 // LAYER 1: Active Video and Metadata UI sitting directly over the ambient glow
                 Column(
                     modifier = Modifier.fillMaxWidth()
@@ -151,7 +143,7 @@ fun PortraitSandboxView(
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
-                            modifier = playerModifier
+                            modifier = playerModifier.ambientSourceBounds(ambientState)
                         ) {
                             key(videoView) {
                                 AndroidView(

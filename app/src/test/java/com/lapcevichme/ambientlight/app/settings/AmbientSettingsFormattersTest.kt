@@ -1,4 +1,4 @@
-package com.lapcevichme.ambientlight.ambient
+package com.lapcevichme.ambientlight.app.settings
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

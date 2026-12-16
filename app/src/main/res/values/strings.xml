@@ -21,11 +21,11 @@
     <string name="scene_pip">PiP</string>
     <string name="scene_pip_hint">Drag player near cards to test translucency</string>
     <string name="scene_pip_mat_glass">Clear glass</string>
-    <string name="scene_pip_mat_glass_sub">7% fill</string>
+    <string name="scene_pip_mat_glass_sub" formatted="false">7% fill</string>
     <string name="scene_pip_mat_frosted">Frosted</string>
-    <string name="scene_pip_mat_frosted_sub">16% fill</string>
+    <string name="scene_pip_mat_frosted_sub" formatted="false">16% fill</string>
     <string name="scene_pip_mat_solid">Opaque</string>
-    <string name="scene_pip_mat_solid_sub">100% solid</string>
+    <string name="scene_pip_mat_solid_sub" formatted="false">100% solid</string>
     <string name="scene_pip_mat_text">Text &amp; Icons</string>
     <string name="scene_pip_mat_text_sub">No backing</string>
     <string name="scene_bg_label">Backdrop</string>
@@ -81,4 +81,43 @@
     <string name="edit_video_title_hint">Enter title for demo</string>
     <string name="edit_video_title_save">Save</string>
     <string name="edit_video_title_cancel">Cancel</string>
+
+    <!-- Ambient Light Settings Bottom Sheet Strings -->
+    <string name="ambient_title">Ambient Light</string>
+    <string name="ambient_subtitle">Ambient Light • Wessel Kroos Port</string>
+    <string name="ambient_close">Close</string>
+    <string name="ambient_enable">Enable ambient light</string>
+    <string name="ambient_status_active">Glow active</string>
+    <string name="ambient_status_disabled">Effect disabled</string>
+    <string name="ambient_section_basic">BASIC SETTINGS</string>
+    <string name="ambient_blur">Blur</string>
+    <string name="ambient_brightness">Brightness</string>
+    <string name="ambient_vibrance">Vibrance</string>
+    <string name="ambient_spread_limit">Spread limit</string>
+    <string name="ambient_edge_size">Edge sample size</string>
+    <string name="ambient_flicker_reduction">Flicker reduction</string>
+    <string name="ambient_section_advanced">Advanced settings</string>
+    <string name="ambient_section_advanced_desc">Directions, contrast, falloff, letterbox, OLED</string>
+    <string name="ambient_section_directions">LIGHT DIRECTIONS</string>
+    <string name="ambient_direction_top">↑ Top</string>
+    <string name="ambient_direction_bottom">↓ Bottom</string>
+    <string name="ambient_direction_left">← Left</string>
+    <string name="ambient_direction_right">→ Right</string>
+    <string name="ambient_section_filters">FILTERS &amp; DISPLAY</string>
+    <string name="ambient_contrast">Contrast</string>
+    <string name="ambient_oled_mode">OLED mode (true blacks)</string>
+    <string name="ambient_oled_mode_desc">Disables ambient glow on dark scenes to save power and preserve deep blacks</string>
+    <string name="ambient_directional_blur">Directional rays</string>
+    <string name="ambient_directional_blur_desc">Blurs along ray direction instead of spreading sideways into black areas</string>
+    <string name="ambient_section_bars">BLACK BARS DETECTION</string>
+    <string name="ambient_letterbox">Letterbox detection (top &amp; bottom)</string>
+    <string name="ambient_letterbox_desc">Detects horizontal black bars (21:9 cinema/clips) for accurate glow positioning</string>
+    <string name="ambient_pillarbox">Pillarbox detection (left &amp; right)</string>
+    <string name="ambient_pillarbox_desc">Detects vertical side bars (4:3 or portrait clips inside 16:9); keep off for stylized videos with intentional black sides</string>
+    <string name="ambient_crop_letterbox">Fill black bars with glow</string>
+    <string name="ambient_crop_letterbox_desc">Clips detected black bars on the player so ambient rays project over them (may clip hardcoded subtitles)</string>
+    <string name="ambient_section_fade">SPREAD FADE &amp; FALLOFF</string>
+    <string name="ambient_fade_start">Fade start</string>
+    <string name="ambient_fade_curve">Fade curve</string>
+    <string name="ambient_reset_defaults">Reset all settings to default</string>
 </resources>

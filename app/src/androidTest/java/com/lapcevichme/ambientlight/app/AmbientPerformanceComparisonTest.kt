@@ -101,10 +101,12 @@ class AmbientPerformanceComparisonTest {
         blur: Float
     ): ModeStats {
         instrumentation.runOnMainSync {
-            act.backdropView.isAmbientEnabled = enabled
-            act.backdropView.blur = blur
-            act.backdropView.flickerReduction = 10
-            act.backdropView.isLetterboxDetectionEnabled = true
+            act.backdropView.config = act.backdropView.config.copy {
+                isEnabled = enabled
+                this.blur = blur
+                flickerReduction = 10
+                detectLetterbox = true
+            }
             act.exoPlayer.seekTo(0L)
             act.exoPlayer.play()
         }

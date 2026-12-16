@@ -50,7 +50,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
 
 enum class DemoScene(val icon: ImageVector, val labelRes: Int) {
     YOUTUBE(Icons.Rounded.OndemandVideo, R.string.scene_youtube),
@@ -203,7 +202,6 @@ fun ExpressiveFloatingToolbar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoSourceBottomSheet(
-    backdropView: AmbientBackdropView,
     playbackStatus: String,
     isCardMode: Boolean,
     onCardModeChange: (Boolean) -> Unit,
@@ -354,8 +352,7 @@ fun VideoSourceBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            FramesProcessedBadge(
-                backdropView = backdropView,
+            PlaybackStatusBadge(
                 playbackStatus = playbackStatus,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )

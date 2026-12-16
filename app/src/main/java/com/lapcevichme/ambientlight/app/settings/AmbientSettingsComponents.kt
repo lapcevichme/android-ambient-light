@@ -1,4 +1,4 @@
-package com.lapcevichme.ambientlight.ambient
+package com.lapcevichme.ambientlight.app.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -37,7 +37,7 @@ internal val ChevronDownIcon: ImageVector by lazy {
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
         viewportWidth = 24f,
-        viewportHeight = 24f
+        viewportHeight = 24f,
     ).path(fill = SolidColor(Color.White)) {
         moveTo(7.41f, 8.59f)
         lineTo(12f, 13.17f)
@@ -78,14 +78,14 @@ internal fun ambientSwitchColors(colors: AmbientSheetColors): SwitchColors = Swi
     checkedBorderColor = colors.switchCheckedBorderColor,
     uncheckedThumbColor = colors.switchUncheckedThumbColor,
     uncheckedTrackColor = colors.switchUncheckedTrackColor,
-    uncheckedBorderColor = colors.switchUncheckedBorderColor
+    uncheckedBorderColor = colors.switchUncheckedBorderColor,
 )
 
 @Composable
 internal fun AmbientSectionHeader(
     title: String,
     colors: AmbientSheetColors,
-    bottomPadding: Dp = 6.dp
+    bottomPadding: Dp = 6.dp,
 ) {
     Text(
         text = title,
@@ -93,7 +93,7 @@ internal fun AmbientSectionHeader(
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.sp,
-        modifier = Modifier.padding(bottom = bottomPadding)
+        modifier = Modifier.padding(bottom = bottomPadding),
     )
 }
 
@@ -103,17 +103,17 @@ internal fun DirectionChip(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     colors: AmbientSheetColors,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = if (checked) colors.accentColor.copy(alpha = 0.16f) else colors.cardBackgroundColor,
         border = BorderStroke(1.dp, if (checked) colors.accentColor else colors.cardBorderColor),
-        modifier = modifier.clickable { onCheckedChange(!checked) }
+        modifier = modifier.clickable { onCheckedChange(!checked) },
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label,
@@ -122,7 +122,7 @@ internal fun DirectionChip(
                 fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -134,35 +134,35 @@ internal fun AmbientSwitchItem(
     description: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    colors: AmbientSheetColors
+    colors: AmbientSheetColors,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 text = title,
                 color = colors.contentColor,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
             )
             if (description != null) {
                 Text(
                     text = description,
                     color = colors.secondaryContentColor,
                     fontSize = 11.sp,
-                    lineHeight = 14.sp
+                    lineHeight = 14.sp,
                 )
             }
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = ambientSwitchColors(colors)
+            colors = ambientSwitchColors(colors),
         )
     }
 }
@@ -175,7 +175,7 @@ internal fun AmbientSliderItem(
     valueRange: ClosedFloatingPointRange<Float>,
     formatValue: (Float) -> String,
     colors: AmbientSheetColors,
-    steps: Int = 0
+    steps: Int = 0,
 ) {
     val clampedValue = if (value.isFinite()) {
         value.coerceIn(valueRange.start, valueRange.endInclusive)
@@ -186,7 +186,7 @@ internal fun AmbientSliderItem(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(label, color = colors.contentColor.copy(alpha = 0.85f), fontSize = 13.sp)
             Text(formatValue(clampedValue), color = colors.accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -199,9 +199,9 @@ internal fun AmbientSliderItem(
             colors = SliderDefaults.colors(
                 thumbColor = colors.accentColor,
                 activeTrackColor = colors.accentColor,
-                inactiveTrackColor = colors.inactiveTrackColor
+                inactiveTrackColor = colors.inactiveTrackColor,
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

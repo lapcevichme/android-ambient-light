@@ -13,8 +13,9 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
-import com.lapcevichme.ambientlight.player.InterceptingTextureView
+import io.github.lapcevichme.ambientlight.AmbientBackdropView
+import io.github.lapcevichme.ambientlight.AmbientConfig
+import io.github.lapcevichme.ambientlight.InterceptingTextureView
 import java.io.File
 
 class AmbientVideoE2eActivity : Activity() {
@@ -43,17 +44,21 @@ class AmbientVideoE2eActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            isAmbientEnabled = true
-            blur = 0f
-            brightness = 1.0f
-            contrast = 1.0f
-            vibrance = 0.0f
-            spreadLimit = 0.55f
-            fadeStart = 0.25f
-            fadeCurve = 35f
-            flickerReduction = 0
-            isOledMode = false
-            isLetterboxDetectionEnabled = false
+            applyConfig(
+                AmbientConfig {
+                    isEnabled = true
+                    blur = 0f
+                    brightness = 1.0f
+                    contrast = 1.0f
+                    vibrance = 0.0f
+                    spreadLimit = 0.55f
+                    fadeStart = 0.25f
+                    fadeCurve = 35f
+                    flickerReduction = 0
+                    isOledMode = false
+                    detectLetterbox = false
+                }
+            )
         }
 
         val dm = resources.displayMetrics

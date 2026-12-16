@@ -58,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
-import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
+import io.github.lapcevichme.ambientlight.compose.AmbientLightState
+import io.github.lapcevichme.ambientlight.compose.ambientBackdrop
+import io.github.lapcevichme.ambientlight.compose.ambientSourceBounds
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
@@ -329,8 +331,7 @@ fun VideoPlayerControls(
 
 @Composable
 fun FullscreenLandscapePlayer(
-    backdropView: AmbientBackdropView,
-    onSyncBackdrop: (AmbientBackdropView) -> Unit,
+    ambientState: AmbientLightState,
     videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
@@ -351,21 +352,14 @@ fun FullscreenLandscapePlayer(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .ambientBackdrop(ambientState)
     ) {
-        // LAYER 0: Ambient Backdrop fills the full landscape display (including letterbox/pillarbox bars)
-        AndroidView(
-            factory = {
-                backdropView.detachFromParent()
-            },
-            update = onSyncBackdrop,
-            modifier = Modifier.fillMaxSize()
-        )
-
         // LAYER 1: Centered video at its real aspect ratio
         Box(
             modifier = Modifier
                 .aspectRatio(videoAspect)
                 .align(Alignment.Center)
+                .ambientSourceBounds(ambientState)
                 .then(if (cropLetterbox) Modifier else Modifier.background(Color.Black))
         ) {
             key(videoView) {
@@ -403,18 +397,10 @@ internal fun <T : View> T.detachFromParent(): T = apply {
 }
 
 @Composable
-internal fun FramesProcessedBadge(
-    backdropView: AmbientBackdropView,
+internal fun PlaybackStatusBadge(
     playbackStatus: String,
     modifier: Modifier = Modifier
 ) {
-    var framesCount by remember { mutableLongStateOf(backdropView.framesProcessed) }
-    LaunchedEffect(backdropView) {
-        while (true) {
-            framesCount = backdropView.framesProcessed
-            delay(500)
-        }
-    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
@@ -426,7 +412,7 @@ internal fun FramesProcessedBadge(
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = stringResource(R.string.demo_frames_processed, playbackStatus, framesCount),
+            text = playbackStatus,
             fontSize = 11.sp,
             color = Color(0xFF9E9E9E),
             fontWeight = FontWeight.Medium

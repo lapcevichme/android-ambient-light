@@ -101,13 +101,19 @@ class AmbientVideoColorMatchE2eTest {
         var videoW = 0
         var videoH = 0
         var edgeSize = 0.12f
+        val expectedFrames = readFramesProcessed(act) + 1
         instrumentation.runOnMainSync {
             capturedBitmap = act.textureView.getBitmap(128, 72)
             act.textureView.getLocationOnScreen(videoLoc)
             videoW = act.textureView.width
             videoH = act.textureView.height
-            edgeSize = act.backdropView.edgeSize
-            capturedBitmap?.let { act.backdropView.processFrame(it) }
+            edgeSize = act.backdropView.config.edgeSize
+            capturedBitmap?.let { act.backdropView.submitFrame(it) }
+        }
+        if (capturedBitmap != null) {
+            waitUntil(timeoutMs = 3_000L, reason = "[$label] submitted frame was not processed") {
+                readFramesProcessed(act) >= expectedFrames
+            }
         }
         waitForNextFrames(4)
 

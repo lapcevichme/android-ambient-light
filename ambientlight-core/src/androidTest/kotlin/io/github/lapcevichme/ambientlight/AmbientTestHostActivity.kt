@@ -1,4 +1,4 @@
-package com.lapcevichme.ambientlight.ambient
+package io.github.lapcevichme.ambientlight
 
 import android.app.Activity
 import android.graphics.Color
@@ -27,7 +27,7 @@ class AmbientTestHostActivity : Activity() {
         backdropView = AmbientBackdropView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
         root.addView(backdropView)

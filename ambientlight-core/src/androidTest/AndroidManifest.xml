@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
-            android:name="com.lapcevichme.ambientlight.ambient.AmbientTestHostActivity"
+            android:name="io.github.lapcevichme.ambientlight.AmbientTestHostActivity"
             android:exported="true"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
     </application>

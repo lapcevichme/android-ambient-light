@@ -1,4 +1,4 @@
-package com.lapcevichme.ambientlight.ambient
+package com.lapcevichme.ambientlight.app.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -32,23 +32,25 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lapcevichme.ambientlight.AmbientConfig
+import io.github.lapcevichme.ambientlight.AmbientDirections
 import kotlin.math.roundToInt
 
 @Composable
 internal fun AmbientSettingsHeader(
     colors: AmbientSheetColors,
     strings: AmbientSheetStrings,
-    onClose: (() -> Unit)?
+    onClose: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Default.Settings,
             contentDescription = null,
             tint = colors.accentColor,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(24.dp),
         )
         Spacer(modifier = Modifier.size(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -56,12 +58,12 @@ internal fun AmbientSettingsHeader(
                 text = strings.title,
                 color = colors.contentColor,
                 fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
             )
             Text(
                 text = strings.subtitle,
                 color = colors.secondaryContentColor,
-                fontSize = 12.sp
+                fontSize = 12.sp,
             )
         }
         if (onClose != null) {
@@ -69,7 +71,7 @@ internal fun AmbientSettingsHeader(
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = strings.close,
-                    tint = colors.contentColor
+                    tint = colors.contentColor,
                 )
             }
         }
@@ -81,42 +83,38 @@ internal fun AmbientEnableToggleCard(
     isEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     colors: AmbientSheetColors,
-    strings: AmbientSheetStrings
+    strings: AmbientSheetStrings,
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = colors.cardBackgroundColor,
         border = BorderStroke(1.dp, colors.cardBorderColor),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
                     text = strings.enable,
                     color = colors.contentColor,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = if (isEnabled) {
-                        strings.statusActive
-                    } else {
-                        strings.statusDisabled
-                    },
+                    text = if (isEnabled) strings.statusActive else strings.statusDisabled,
                     color = if (isEnabled) colors.statusActiveColor else colors.secondaryContentColor,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
                 )
             }
             Switch(
                 checked = isEnabled,
                 onCheckedChange = onEnabledChange,
-                colors = ambientSwitchColors(colors)
+                colors = ambientSwitchColors(colors),
             )
         }
     }
@@ -125,74 +123,68 @@ internal fun AmbientEnableToggleCard(
 @Composable
 internal fun AmbientBasicSettingsSection(
     config: AmbientConfig,
-    updateConfig: ((AmbientConfig) -> AmbientConfig) -> Unit,
+    updateConfig: (AmbientConfig.Builder.() -> Unit) -> Unit,
     colors: AmbientSheetColors,
-    strings: AmbientSheetStrings
+    strings: AmbientSheetStrings,
 ) {
     AmbientSectionHeader(
         title = strings.sectionBasic,
         colors = colors,
-        bottomPadding = 8.dp
+        bottomPadding = 8.dp,
     )
 
-    // Blur Radius
     AmbientSliderItem(
         label = strings.blur,
         value = config.blur,
-        onValueChange = { v -> updateConfig { it.copy(blur = v) } },
+        onValueChange = { v -> updateConfig { blur = v } },
         valueRange = 0f..100f,
         formatValue = AmbientSettingsFormatters::formatWholePercent,
-        colors = colors
+        colors = colors,
     )
 
-    // Brightness
     AmbientSliderItem(
         label = strings.brightness,
         value = config.brightness,
-        onValueChange = { v -> updateConfig { it.copy(brightness = v) } },
+        onValueChange = { v -> updateConfig { brightness = v } },
         valueRange = 0f..2.0f,
         formatValue = AmbientSettingsFormatters::formatFractionPercent,
-        colors = colors
+        colors = colors,
     )
 
-    // Vibrance
     AmbientSliderItem(
         label = strings.vibrance,
         value = config.vibrance,
-        onValueChange = { v -> updateConfig { it.copy(vibrance = v) } },
+        onValueChange = { v -> updateConfig { vibrance = v } },
         valueRange = -1f..1f,
         formatValue = AmbientSettingsFormatters::formatFractionPercent,
-        colors = colors
+        colors = colors,
     )
 
-    // Spread Limit
     AmbientSliderItem(
         label = strings.spreadLimit,
         value = config.spreadLimit,
-        onValueChange = { v -> updateConfig { it.copy(spreadLimit = v) } },
+        onValueChange = { v -> updateConfig { spreadLimit = v } },
         valueRange = 0f..2.5f,
         formatValue = AmbientSettingsFormatters::formatMultiplier,
-        colors = colors
+        colors = colors,
     )
 
-    // Edge Size
     AmbientSliderItem(
         label = strings.edgeSize,
         value = config.edgeSize,
-        onValueChange = { v -> updateConfig { it.copy(edgeSize = v) } },
+        onValueChange = { v -> updateConfig { edgeSize = v } },
         valueRange = 0f..0.50f,
         formatValue = AmbientSettingsFormatters::formatFractionPercent,
-        colors = colors
+        colors = colors,
     )
 
-    // Flicker Reduction (Smoothing)
     AmbientSliderItem(
         label = strings.flickerReduction,
         value = config.flickerReduction.toFloat(),
-        onValueChange = { v -> updateConfig { it.copy(flickerReduction = v.roundToInt()) } },
+        onValueChange = { v -> updateConfig { flickerReduction = v.roundToInt() } },
         valueRange = 0f..100f,
         formatValue = AmbientSettingsFormatters::formatWholePercent,
-        colors = colors
+        colors = colors,
     )
 }
 
@@ -201,37 +193,37 @@ internal fun AmbientAdvancedSettingsSection(
     isExpanded: Boolean,
     onToggleExpanded: () -> Unit,
     config: AmbientConfig,
-    updateConfig: ((AmbientConfig) -> AmbientConfig) -> Unit,
+    updateConfig: (AmbientConfig.Builder.() -> Unit) -> Unit,
     colors: AmbientSheetColors,
-    strings: AmbientSheetStrings
+    strings: AmbientSheetStrings,
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = colors.cardBackgroundColor,
         border = BorderStroke(
             1.dp,
-            if (isExpanded) colors.accentColor.copy(alpha = 0.4f) else colors.cardBorderColor
+            if (isExpanded) colors.accentColor.copy(alpha = 0.4f) else colors.cardBorderColor,
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggleExpanded)
+            .clickable(onClick = onToggleExpanded),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Settings,
                     contentDescription = null,
                     tint = if (isExpanded) colors.accentColor else colors.secondaryContentColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
@@ -239,12 +231,12 @@ internal fun AmbientAdvancedSettingsSection(
                         text = strings.sectionAdvanced,
                         color = colors.contentColor,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = strings.sectionAdvancedDesc,
                         color = colors.secondaryContentColor,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
                     )
                 }
             }
@@ -254,7 +246,7 @@ internal fun AmbientAdvancedSettingsSection(
                 tint = colors.secondaryContentColor,
                 modifier = Modifier
                     .size(22.dp)
-                    .rotate(if (isExpanded) 180f else 0f)
+                    .rotate(if (isExpanded) 180f else 0f),
             )
         }
     }
@@ -262,76 +254,91 @@ internal fun AmbientAdvancedSettingsSection(
     AnimatedVisibility(
         visible = isExpanded,
         enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically()
+        exit = fadeOut() + shrinkVertically(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp)
+                .padding(top = 14.dp),
         ) {
-            // Section: DIRECTIONS
             AmbientSectionHeader(
                 title = strings.sectionDirections,
                 colors = colors,
-                bottomPadding = 8.dp
+                bottomPadding = 8.dp,
             )
+            val dirs = config.directions
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DirectionChip(
                     label = strings.directionTop,
-                    checked = config.directionTop,
-                    onCheckedChange = { v -> updateConfig { it.copy(directionTop = v) } },
+                    checked = dirs.top,
+                    onCheckedChange = { v ->
+                        updateConfig {
+                            directions = AmbientDirections(v, directions.right, directions.bottom, directions.left)
+                        }
+                    },
                     colors = colors,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 DirectionChip(
                     label = strings.directionBottom,
-                    checked = config.directionBottom,
-                    onCheckedChange = { v -> updateConfig { it.copy(directionBottom = v) } },
+                    checked = dirs.bottom,
+                    onCheckedChange = { v ->
+                        updateConfig {
+                            directions = AmbientDirections(directions.top, directions.right, v, directions.left)
+                        }
+                    },
                     colors = colors,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 DirectionChip(
                     label = strings.directionLeft,
-                    checked = config.directionLeft,
-                    onCheckedChange = { v -> updateConfig { it.copy(directionLeft = v) } },
+                    checked = dirs.left,
+                    onCheckedChange = { v ->
+                        updateConfig {
+                            directions = AmbientDirections(directions.top, directions.right, directions.bottom, v)
+                        }
+                    },
                     colors = colors,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 DirectionChip(
                     label = strings.directionRight,
-                    checked = config.directionRight,
-                    onCheckedChange = { v -> updateConfig { it.copy(directionRight = v) } },
+                    checked = dirs.right,
+                    onCheckedChange = { v ->
+                        updateConfig {
+                            directions = AmbientDirections(directions.top, v, directions.bottom, directions.left)
+                        }
+                    },
                     colors = colors,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Section: CONTRAST & OLED
             AmbientSectionHeader(
                 title = strings.sectionFilters,
-                colors = colors
+                colors = colors,
             )
 
             AmbientSliderItem(
                 label = strings.contrast,
                 value = config.contrast,
-                onValueChange = { v -> updateConfig { it.copy(contrast = v) } },
+                onValueChange = { v -> updateConfig { contrast = v } },
                 valueRange = 0.5f..1.5f,
                 formatValue = AmbientSettingsFormatters::formatFractionPercent,
-                colors = colors
+                colors = colors,
             )
 
             AmbientSwitchItem(
                 title = strings.oledMode,
                 description = strings.oledModeDesc,
                 checked = config.isOledMode,
-                onCheckedChange = { v -> updateConfig { it.copy(isOledMode = v) } },
-                colors = colors
+                onCheckedChange = { v -> updateConfig { isOledMode = v } },
+                colors = colors,
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -340,24 +347,23 @@ internal fun AmbientAdvancedSettingsSection(
                 title = strings.directionalBlur,
                 description = strings.directionalBlurDesc,
                 checked = config.directionalBlur,
-                onCheckedChange = { v -> updateConfig { it.copy(directionalBlur = v) } },
-                colors = colors
+                onCheckedChange = { v -> updateConfig { directionalBlur = v } },
+                colors = colors,
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Section: BLACK BARS / LETTERBOX
             AmbientSectionHeader(
                 title = strings.sectionBars,
-                colors = colors
+                colors = colors,
             )
 
             AmbientSwitchItem(
                 title = strings.letterbox,
                 description = strings.letterboxDesc,
                 checked = config.detectLetterbox,
-                onCheckedChange = { v -> updateConfig { it.copy(detectLetterbox = v) } },
-                colors = colors
+                onCheckedChange = { v -> updateConfig { detectLetterbox = v } },
+                colors = colors,
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -366,8 +372,8 @@ internal fun AmbientAdvancedSettingsSection(
                 title = strings.pillarbox,
                 description = strings.pillarboxDesc,
                 checked = config.detectPillarbox,
-                onCheckedChange = { v -> updateConfig { it.copy(detectPillarbox = v) } },
-                colors = colors
+                onCheckedChange = { v -> updateConfig { detectPillarbox = v } },
+                colors = colors,
             )
 
             AnimatedVisibility(visible = config.detectLetterbox || config.detectPillarbox) {
@@ -377,36 +383,35 @@ internal fun AmbientAdvancedSettingsSection(
                         title = strings.cropLetterbox,
                         description = strings.cropLetterboxDesc,
                         checked = config.cropLetterbox,
-                        onCheckedChange = { v -> updateConfig { it.copy(cropLetterbox = v) } },
-                        colors = colors
+                        onCheckedChange = { v -> updateConfig { cropLetterbox = v } },
+                        colors = colors,
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Section: SPREAD FADE CURVE
             AmbientSectionHeader(
                 title = strings.sectionFade,
-                colors = colors
+                colors = colors,
             )
 
             AmbientSliderItem(
                 label = strings.fadeStart,
                 value = config.fadeStart,
-                onValueChange = { v -> updateConfig { it.copy(fadeStart = v) } },
+                onValueChange = { v -> updateConfig { fadeStart = v } },
                 valueRange = 0.0f..0.40f,
                 formatValue = AmbientSettingsFormatters::formatFractionPercent,
-                colors = colors
+                colors = colors,
             )
 
             AmbientSliderItem(
                 label = strings.fadeCurve,
                 value = config.fadeCurve,
-                onValueChange = { v -> updateConfig { it.copy(fadeCurve = v) } },
+                onValueChange = { v -> updateConfig { fadeCurve = v } },
                 valueRange = 10f..70f,
                 formatValue = AmbientSettingsFormatters::formatRoundedInt,
-                colors = colors
+                colors = colors,
             )
         }
     }

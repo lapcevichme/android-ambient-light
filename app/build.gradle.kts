@@ -11,10 +11,10 @@ android {
 
     defaultConfig {
         applicationId = "com.lapcevichme.ambientlight"
-        minSdk = 28
+        minSdk = 24
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -40,7 +40,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":ambientlight"))
+    implementation(project(":ambientlight-compose"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

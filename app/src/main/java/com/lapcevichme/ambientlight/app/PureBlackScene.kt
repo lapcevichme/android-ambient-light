@@ -52,13 +52,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
-import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
+import io.github.lapcevichme.ambientlight.compose.AmbientLightState
+import io.github.lapcevichme.ambientlight.compose.ambientBackdrop
+import io.github.lapcevichme.ambientlight.compose.ambientSourceBounds
 import java.util.Locale
 
 @Composable
 fun PureBlackSceneView(
-    backdropView: AmbientBackdropView,
-    onSyncBackdrop: (AmbientBackdropView) -> Unit,
+    ambientState: AmbientLightState,
     videoView: View,
     exoPlayer: ExoPlayer,
     videoAspect: Float,
@@ -96,18 +97,13 @@ fun PureBlackSceneView(
             modifier = Modifier
                 .fillMaxSize()
                 .background(bgColor)
+                .ambientBackdrop(ambientState)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onToggleToolbar
                 )
         ) {
-            AndroidView(
-                factory = { backdropView.detachFromParent() },
-                update = onSyncBackdrop,
-                modifier = Modifier.fillMaxSize()
-            )
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -144,7 +140,7 @@ fun PureBlackSceneView(
                         modifier = playerSlotModifier,
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(modifier = playerModifier) {
+                        Box(modifier = playerModifier.ambientSourceBounds(ambientState)) {
                             key(videoView) {
                                 AndroidView(
                                     factory = { videoView.detachFromParent() },

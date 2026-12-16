@@ -56,13 +56,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
-import com.lapcevichme.ambientlight.ambient.AmbientBackdropView
-import com.lapcevichme.ambientlight.ambient.AmbientSettingsBottomSheet
+import com.lapcevichme.ambientlight.app.settings.AmbientSettingsBottomSheet
 import com.lapcevichme.ambientlight.app.ui.theme.AmbientLightTheme
-import com.lapcevichme.ambientlight.compose.rememberAmbientLightState
-import com.lapcevichme.ambientlight.compose.AmbientSurfaceConnector
-import com.lapcevichme.ambientlight.compose.AmbientVideoConnector
-import com.lapcevichme.ambientlight.player.InterceptingTextureView
+import io.github.lapcevichme.ambientlight.AmbientConfig
+import io.github.lapcevichme.ambientlight.InterceptingTextureView
+import io.github.lapcevichme.ambientlight.compose.AmbientSurfaceConnector
+import io.github.lapcevichme.ambientlight.compose.AmbientVideoConnector
+import io.github.lapcevichme.ambientlight.compose.rememberAmbientLightState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -163,8 +163,10 @@ fun AmbientSandboxScreen() {
 
     // Ambient settings state
     val ambientState = rememberAmbientLightState(
-        initialSpreadLimit = 0.55f,
-        initialFlickerReduction = 10
+        initialConfig = AmbientConfig {
+            spreadLimit = 0.55f
+            flickerReduction = 10
+        }
     )
 
     var customVideoUri by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -233,7 +235,6 @@ fun AmbientSandboxScreen() {
     }
 
     // Shared Views attached to the player stage
-    val backdropView = remember { AmbientBackdropView(context) }
     val textureView = remember { InterceptingTextureView(context) }
     val surfaceView = remember { SurfaceView(context) }
     val activeVideoView: View = if (useSurfaceView) surfaceView else textureView
@@ -311,7 +312,7 @@ fun AmbientSandboxScreen() {
 
     LaunchedEffect(customVideoUri, selectedBundledResId) {
         playbackErrorCode = null
-        backdropView.reset()
+        ambientState.reset()
         val mediaUri = customVideoUri ?: getOfflineDemoUri(context.packageName, selectedBundledResId)
         exoPlayer.setMediaItem(MediaItem.fromUri(mediaUri), savedPositionMs)
         exoPlayer.playWhenReady = savedPlayWhenReady
@@ -319,9 +320,9 @@ fun AmbientSandboxScreen() {
     }
 
     if (useSurfaceView) {
-        AmbientSurfaceConnector(backdropView, surfaceView)
+        AmbientSurfaceConnector(ambientState, surfaceView, trackBounds = false)
     } else {
-        AmbientVideoConnector(backdropView, textureView)
+        AmbientVideoConnector(ambientState, textureView, trackBounds = false)
     }
 
     DisposableEffect(exoPlayer, useSurfaceView) {
@@ -361,27 +362,23 @@ fun AmbientSandboxScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val syncBackdropState: (AmbientBackdropView) -> Unit = remember(ambientState) {
-        { view -> ambientState.applyTo(view) }
-    }
-
-    val effectiveCropLetterbox = ambientState.isEnabled &&
-        ambientState.cropLetterbox &&
-        (ambientState.detectLetterbox || ambientState.detectPillarbox) &&
+    val cfg = ambientState.config
+    val effectiveCropLetterbox = cfg.isEnabled &&
+        cfg.cropLetterbox &&
+        (cfg.detectLetterbox || cfg.detectPillarbox) &&
         playbackError == null &&
         !(activeVideoView is SurfaceView && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
 
     if (isFullscreen) {
         FullscreenLandscapePlayer(
-            backdropView = backdropView,
-            onSyncBackdrop = syncBackdropState,
+            ambientState = ambientState,
             videoView = activeVideoView,
             exoPlayer = exoPlayer,
             videoAspect = videoAspect,
             videoTitle = activeVideoTitle,
-            isEnabled = ambientState.isEnabled,
+            isEnabled = cfg.isEnabled,
             cropLetterbox = effectiveCropLetterbox,
-            onToggleEnabled = { ambientState.isEnabled = it },
+            onToggleEnabled = { enabled -> ambientState.updateConfig { isEnabled = enabled } },
             onExitFullscreen = { isFullscreen = false },
             onOpenSettings = { showSettingsSheet = true }
         )
@@ -435,8 +432,7 @@ fun AmbientSandboxScreen() {
             ) {
                 when (displayedScene) {
                     DemoScene.YOUTUBE -> PortraitSandboxView(
-                        backdropView = backdropView,
-                        onSyncBackdrop = syncBackdropState,
+                        ambientState = ambientState,
                         videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
@@ -460,8 +456,7 @@ fun AmbientSandboxScreen() {
                     )
 
                     DemoScene.BLACK -> PureBlackSceneView(
-                        backdropView = backdropView,
-                        onSyncBackdrop = syncBackdropState,
+                        ambientState = ambientState,
                         videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
@@ -477,8 +472,7 @@ fun AmbientSandboxScreen() {
                     )
 
                     DemoScene.PIP -> DraggablePipSceneView(
-                        backdropView = backdropView,
-                        onSyncBackdrop = syncBackdropState,
+                        ambientState = ambientState,
                         videoView = activeVideoView,
                         exoPlayer = exoPlayer,
                         videoAspect = videoAspect,
@@ -506,7 +500,6 @@ fun AmbientSandboxScreen() {
 
     if (showVideoSourceSheet) {
         VideoSourceBottomSheet(
-            backdropView = backdropView,
             playbackStatus = playbackStatus,
             isCardMode = isCardMode,
             onCardModeChange = { isCardMode = it },
