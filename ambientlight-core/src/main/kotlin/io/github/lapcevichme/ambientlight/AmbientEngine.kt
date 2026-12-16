@@ -84,11 +84,17 @@ public class AmbientEngine internal constructor(
     @Volatile
     private var viewportHeight: Int = 0
 
-    // Caller-side preallocated ping-pong Bitmaps for submitFrame(Bitmap) (guarded by submitLock)
+    // Caller-side preallocated 2-slot coalescing Bitmaps for submitFrame(Bitmap) (guarded by submitLock).
+    // Caller never writes to workerReadingSlot, and worker drains pendingSubmitSlot without racing.
     private val submitLock = Any()
     private val submitDownscaleBitmap = arrayOfNulls<Bitmap>(2)
     private val submitDownscaleCanvas = arrayOfNulls<Canvas>(2)
-    private var submitBufferIndex = 0
+    private var workerReadingSlot = -1
+    private var pendingSubmitSlot = -1
+    private var pendingSubmitW = 0
+    private var pendingSubmitH = 0
+    private var pendingSubmitTimeMs = 0L
+    private var submitWorkerScheduled = false
     private val submitSrcRect = Rect()
     private val submitDstRect = Rect()
     private val submitScalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -100,6 +106,7 @@ public class AmbientEngine internal constructor(
     private var lastFrameHeight = 0
     private var lastFrameCrop = AmbientCropBounds.None
     private var lastFrameAgslBitmap: Bitmap? = null
+    private var agslTextureGeneration = 0L
     private val workerGlowBoundsScratch = RectF()
 
     // Attached source (Main Thread)
@@ -184,25 +191,22 @@ public class AmbientEngine internal constructor(
         val srcH = bitmap.height
         if (srcW <= 0 || srcH <= 0) return
 
-        val dstBmp: Bitmap
-        val targetW: Int
-        val targetH: Int
-
+        val shouldScheduleWorker: Boolean
         synchronized(submitLock) {
             val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 bitmap.config == Bitmap.Config.HARDWARE
             val needsDownscale = srcW > MAX_SUBMIT_WIDTH || srcH > MAX_SUBMIT_HEIGHT
-            targetW = if (needsDownscale) MAX_SUBMIT_WIDTH else srcW
-            targetH = if (needsDownscale) MAX_SUBMIT_HEIGHT else srcH
+            val targetW = if (needsDownscale) MAX_SUBMIT_WIDTH else srcW
+            val targetH = if (needsDownscale) MAX_SUBMIT_HEIGHT else srcH
 
-            val idx = submitBufferIndex
-            submitBufferIndex = idx xor 1
+            // Pick whichever slot the worker is NOT currently reading so rapid submitFrame() bursts never tear.
+            val idx = if (workerReadingSlot == 0) 1 else 0
 
-            dstBmp = submitDownscaleBitmap[idx]?.takeIf {
-                it.width == targetW && it.height == targetH
-            } ?: Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888).also {
-                submitDownscaleBitmap[idx] = it
-                submitDownscaleCanvas[idx] = Canvas(it)
+            val existing = submitDownscaleBitmap[idx]
+            if (existing == null || existing.width != targetW || existing.height != targetH || existing.isRecycled) {
+                val created = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                submitDownscaleBitmap[idx] = created
+                submitDownscaleCanvas[idx] = Canvas(created)
             }
             val dstCanvas = submitDownscaleCanvas[idx]!!
 
@@ -221,17 +225,81 @@ public class AmbientEngine internal constructor(
                     softwareSource.recycle()
                 }
             }
+
+            pendingSubmitSlot = idx
+            pendingSubmitW = targetW
+            pendingSubmitH = targetH
+            pendingSubmitTimeMs = currentTimeMs()
+            shouldScheduleWorker = !submitWorkerScheduled
+            if (shouldScheduleWorker) {
+                submitWorkerScheduled = true
+            }
         }
 
-        val timestampMs = currentTimeMs()
-        postToWorker {
-            if (dstBmp.isRecycled) return@postToWorker
-            val pixelCount = targetW * targetH
-            if (workerSubmitPixels.size != pixelCount) {
-                workerSubmitPixels = IntArray(pixelCount)
+        if (shouldScheduleWorker) {
+            postToWorker { drainPendingSubmittedFramesOnWorker() }
+        }
+    }
+
+    private fun drainPendingSubmittedFramesOnWorker() {
+        val slot: Int
+        val bmp: Bitmap?
+        val targetW: Int
+        val targetH: Int
+        val timestampMs: Long
+        synchronized(submitLock) {
+            slot = pendingSubmitSlot
+            if (slot < 0) {
+                workerReadingSlot = -1
+                submitWorkerScheduled = false
+                return
             }
-            dstBmp.getPixels(workerSubmitPixels, 0, targetW, 0, 0, targetW, targetH)
-            processPixelsOnWorker(workerSubmitPixels, targetW, targetH, timestampMs)
+            pendingSubmitSlot = -1
+            workerReadingSlot = slot
+            bmp = submitDownscaleBitmap[slot]
+            targetW = pendingSubmitW
+            targetH = pendingSubmitH
+            timestampMs = pendingSubmitTimeMs
+        }
+
+        var completedNormally = false
+        var reschedule = false
+        try {
+            val validPixels = try {
+                if (bmp != null && !bmp.isRecycled && targetW > 0 && targetH > 0) {
+                    val pixelCount = targetW * targetH
+                    if (workerSubmitPixels.size != pixelCount) {
+                        workerSubmitPixels = IntArray(pixelCount)
+                    }
+                    bmp.getPixels(workerSubmitPixels, 0, targetW, 0, 0, targetW, targetH)
+                    true
+                } else {
+                    false
+                }
+            } finally {
+                synchronized(submitLock) {
+                    workerReadingSlot = -1
+                }
+            }
+
+            if (validPixels) {
+                processPixelsOnWorker(workerSubmitPixels, targetW, targetH, timestampMs)
+            }
+            completedNormally = true
+        } finally {
+            synchronized(submitLock) {
+                // Process at most one frame per Looper turn so config/reset/release messages are never starved.
+                // On abnormal exit, always clear submitWorkerScheduled so future submitFrame() calls recover.
+                if (completedNormally && pendingSubmitSlot >= 0) {
+                    reschedule = true
+                } else {
+                    submitWorkerScheduled = false
+                }
+            }
+        }
+
+        if (reschedule) {
+            postToWorker { drainPendingSubmittedFramesOnWorker() }
         }
     }
 
@@ -251,8 +319,13 @@ public class AmbientEngine internal constructor(
         sourceRight = right
         sourceBottom = bottom
 
-        if (renderSnapshotRef.get() != null) {
-            scheduleReprojection()
+        if (currentConfig.isEnabled && renderSnapshotRef.get() != null) {
+            if (forceFallbackBuffer) {
+                scheduleReprojection()
+            } else {
+                // AGSL reads live bounds directly in draw(); avoid a 1-frame worker round-trip during scroll/drag.
+                dispatchToMain { onFrameReady?.invoke() }
+            }
         }
     }
 
@@ -306,7 +379,17 @@ public class AmbientEngine internal constructor(
             scheduleReprojection()
         }
 
-        renderer.draw(canvas, width, height, snapshot)
+        renderer.draw(
+            canvas = canvas,
+            width = width,
+            height = height,
+            snapshot = snapshot,
+            liveHasSourceBounds = hasSourceBounds,
+            liveSourceLeft = sourceLeft,
+            liveSourceTop = sourceTop,
+            liveSourceRight = sourceRight,
+            liveSourceBottom = sourceBottom,
+        )
     }
 
     public fun release() {
@@ -314,6 +397,9 @@ public class AmbientEngine internal constructor(
         renderSnapshotRef.set(null)
         renderer.release()
         synchronized(submitLock) {
+            pendingSubmitSlot = -1
+            workerReadingSlot = -1
+            submitWorkerScheduled = false
             submitDownscaleBitmap[0] = null
             submitDownscaleBitmap[1] = null
             submitDownscaleCanvas[0] = null
@@ -414,22 +500,37 @@ public class AmbientEngine internal constructor(
 
         val anyBarDetection = cfg.detectLetterbox || cfg.detectPillarbox
         val fullCrop = isEffectiveFullCropEnabled(cfg)
+        val targetCrop = if (anyBarDetection) letterboxDetector.targetCropBounds else AmbientCropBounds.None
+        isBarDetectionSettledFlag = !anyBarDetection || letterboxDetector.isSettled
         val activeCrop = when {
             !anyBarDetection -> AmbientCropBounds.None
-            fullCrop -> letterboxDetector.targetCropBounds
+            fullCrop -> targetCrop
             else -> letterboxDetector.currentCropBounds
         }
+        val prevCrop = detectedCropRef.getAndSet(activeCrop)
+        val prevTarget = targetCropRef.getAndSet(targetCrop)
+        val cropChanged = prevCrop != activeCrop
+        val targetCropChanged = prevTarget != targetCrop
         lastFrameCrop = activeCrop
         publishSnapshotFromWorker(
             cfg = cfg,
             activeCrop = activeCrop,
             fullCrop = fullCrop,
             agslBitmap = lastFrameAgslBitmap,
+            agslTextureGeneration = agslTextureGeneration,
             fallbackSourcePixels = lastFramePixels,
             frameWidth = w,
             frameHeight = h,
         )
-        dispatchToMain { onFrameReady?.invoke() }
+        dispatchToMain {
+            if (targetCropChanged) {
+                attachedSource?.onCropChanged(targetCrop, fullCrop)
+            }
+            if (cropChanged) {
+                onDetectedCropChanged?.invoke(activeCrop)
+            }
+            onFrameReady?.invoke()
+        }
     }
 
     private fun processPixelsOnWorker(pixels: IntArray, w: Int, h: Int, timestampMs: Long) {
@@ -463,6 +564,7 @@ public class AmbientEngine internal constructor(
         val smoothedPixels: IntArray
         if (useAgslBitmap) {
             agslBitmap = temporalSmoother.smoothPixels(pixels, w, h, timestampMs)
+            agslTextureGeneration++
             smoothedPixels = if (cfg.flickerReduction <= 0) pixels else temporalSmoother.lastSmoothedPixels
         } else {
             agslBitmap = null
@@ -486,6 +588,7 @@ public class AmbientEngine internal constructor(
             activeCrop = activeCrop,
             fullCrop = fullCrop,
             agslBitmap = agslBitmap,
+            agslTextureGeneration = agslTextureGeneration,
             fallbackSourcePixels = lastFramePixels,
             frameWidth = w,
             frameHeight = h,
@@ -523,6 +626,7 @@ public class AmbientEngine internal constructor(
         activeCrop: AmbientCropBounds,
         fullCrop: Boolean,
         agslBitmap: Bitmap?,
+        agslTextureGeneration: Long,
         fallbackSourcePixels: IntArray,
         frameWidth: Int,
         frameHeight: Int,
@@ -582,6 +686,7 @@ public class AmbientEngine internal constructor(
                 crop = activeCrop,
                 isFullCropEnabled = fullCrop,
                 agslBitmap = agslBitmap,
+                agslTextureGeneration = agslTextureGeneration,
                 fallbackBitmap = fallbackBitmap,
                 fallbackGlowLeft = fbLeft,
                 fallbackGlowTop = fbTop,

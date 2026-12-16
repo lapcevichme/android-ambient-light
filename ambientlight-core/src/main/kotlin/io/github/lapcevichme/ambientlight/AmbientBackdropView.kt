@@ -24,7 +24,7 @@ public class AmbientBackdropView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
-    private val engine: AmbientEngine
+    private lateinit var engine: AmbientEngine
     private val locationScratch = IntArray(2)
     private val scaleScratch = FloatArray(2)
     private var hostWindowVisible = true
@@ -219,6 +219,7 @@ public class AmbientBackdropView @JvmOverloads constructor(
     }
 
     private fun updateEnginePausedState() {
+        if (!::engine.isInitialized) return
         val visible = ViewBoundsTracker.isViewVisibleToUser(
             isAttachedToWindow = isAttachedToWindow,
             isShown = isShown,

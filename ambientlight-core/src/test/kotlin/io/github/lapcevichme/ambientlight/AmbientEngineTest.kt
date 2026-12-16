@@ -225,4 +225,64 @@ class AmbientEngineTest {
         engine.config = engine.config.copy { isEnabled = true }
         assertEquals(3, frameReadyCalls)
     }
+
+    @Test
+    fun disablingLetterboxWhilePausedClearsDetectedCropAndNotifiesListener() {
+        val engine = AmbientEngine(
+            initialConfig = AmbientConfig { detectLetterbox = true },
+            workerDispatcherOverride = { it.run() },
+            mainDispatcherOverride = { it.run() },
+        )
+        val source = FakeFrameSource()
+        engine.attachSource(source)
+
+        val observedCrops = mutableListOf<AmbientCropBounds>()
+        engine.onDetectedCropChanged = { observedCrops.add(it) }
+
+        // 128x72 frame with 18px black bars top/bottom (25% letterbox) and bright middle
+        val w = 128
+        val h = 72
+        val pixels = IntArray(w * h) { idx ->
+            val y = idx / w
+            if (y < 18 || y >= h - 18) rgb(0, 0, 0) else rgb(230, 140, 40)
+        }
+        repeat(15) { i ->
+            engine.submitPixelsForTesting(pixels, w, h, timestampMs = 1000L + i * 33L)
+        }
+        assertFalse("Expected letterbox crop to be detected", engine.detectedCrop.isEmpty)
+
+        // Pause and disable detectLetterbox: re-projection must clear detectedCrop and notify callback + source
+        engine.setPaused(true)
+        observedCrops.clear()
+        source.lastCrop = null
+        source.lastApplyViewClip = null
+        engine.config = engine.config.copy { detectLetterbox = false }
+
+        assertEquals(AmbientCropBounds.None, engine.detectedCrop)
+        assertEquals(listOf(AmbientCropBounds.None), observedCrops)
+        assertEquals(AmbientCropBounds.None, source.lastCrop)
+        assertEquals(false, source.lastApplyViewClip)
+    }
+
+    @Test
+    fun updateSourceBoundsDoesNotNotifyFrameReadyWhenDisabled() {
+        val engine = AmbientEngine(
+            initialConfig = AmbientConfig.Default,
+            workerDispatcherOverride = { it.run() },
+            mainDispatcherOverride = { it.run() },
+        )
+        var frameReadyCalls = 0
+        engine.onFrameReady = { frameReadyCalls++ }
+
+        val pixels = IntArray(32 * 18) { rgb(120, 180, 220) }
+        engine.submitPixelsForTesting(pixels, 32, 18, timestampMs = 1000L)
+        assertEquals(1, frameReadyCalls)
+
+        engine.config = engine.config.copy { isEnabled = false }
+        assertEquals(2, frameReadyCalls)
+
+        engine.updateSourceBounds(10f, 20f, 300f, 200f)
+        engine.updateSourceBounds(15f, 25f, 305f, 205f)
+        assertEquals(2, frameReadyCalls)
+    }
 }

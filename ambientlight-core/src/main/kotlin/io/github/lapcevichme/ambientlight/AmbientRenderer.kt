@@ -24,6 +24,7 @@ internal class AmbientRenderSnapshot(
     val crop: AmbientCropBounds,
     val isFullCropEnabled: Boolean,
     val agslBitmap: Bitmap?,
+    val agslTextureGeneration: Long,
     val fallbackBitmap: Bitmap?,
     val fallbackGlowLeft: Float,
     val fallbackGlowTop: Float,
@@ -59,7 +60,7 @@ internal class AmbientRenderer(
     // Cached AGSL uniform state to avoid redundant JNI/RuntimeShader calls
     private var lastSyncedConfig: AmbientConfig? = null
     private var lastSyncedFullCrop: Boolean? = null
-    private var lastSyncedBitmap: Bitmap? = null
+    private var lastSyncedTextureGeneration: Long = -1L
     private var lastNormLeft = Float.NaN
     private var lastNormTop = Float.NaN
     private var lastNormRight = Float.NaN
@@ -89,7 +90,17 @@ internal class AmbientRenderer(
         clearShaderCache()
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, snapshot: AmbientRenderSnapshot?) {
+    fun draw(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        snapshot: AmbientRenderSnapshot?,
+        liveHasSourceBounds: Boolean = snapshot?.hasSourceBounds ?: false,
+        liveSourceLeft: Float = snapshot?.sourceLeft ?: 0f,
+        liveSourceTop: Float = snapshot?.sourceTop ?: 0f,
+        liveSourceRight: Float = snapshot?.sourceRight ?: 0f,
+        liveSourceBottom: Float = snapshot?.sourceBottom ?: 0f,
+    ) {
         if (snapshot == null || !snapshot.config.isEnabled || width <= 0 || height <= 0) {
             return
         }
@@ -111,21 +122,28 @@ internal class AmbientRenderer(
             return
         }
 
+        // AGSL uses live Main-Thread source bounds so scroll/drag stays frame-accurate without a worker round-trip.
+        val effectiveHasBounds = if (useAgsl) liveHasSourceBounds else snapshot.hasSourceBounds
+        val effectiveLeft = if (useAgsl) liveSourceLeft else snapshot.sourceLeft
+        val effectiveTop = if (useAgsl) liveSourceTop else snapshot.sourceTop
+        val effectiveRight = if (useAgsl) liveSourceRight else snapshot.sourceRight
+        val effectiveBottom = if (useAgsl) liveSourceBottom else snapshot.sourceBottom
+
         computeGlowBounds(
             outRect = glowBoundsRect,
             viewportWidth = width,
             viewportHeight = height,
             config = config,
-            hasSourceBounds = snapshot.hasSourceBounds,
-            sourceLeft = snapshot.sourceLeft,
-            sourceTop = snapshot.sourceTop,
-            sourceRight = snapshot.sourceRight,
-            sourceBottom = snapshot.sourceBottom,
+            hasSourceBounds = effectiveHasBounds,
+            sourceLeft = effectiveLeft,
+            sourceTop = effectiveTop,
+            sourceRight = effectiveRight,
+            sourceBottom = effectiveBottom,
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) {
-            val playerHeight = if (snapshot.hasSourceBounds) {
-                snapshot.sourceBottom - snapshot.sourceTop
+            val playerHeight = if (effectiveHasBounds) {
+                effectiveBottom - effectiveTop
             } else {
                 height.toFloat()
             }
@@ -154,6 +172,11 @@ internal class AmbientRenderer(
                         scaleY = scaleY,
                         snapshot = snapshot,
                         shader = shader,
+                        hasSourceBounds = effectiveHasBounds,
+                        sourceLeft = effectiveLeft,
+                        sourceTop = effectiveTop,
+                        sourceRight = effectiveRight,
+                        sourceBottom = effectiveBottom,
                     )
                 } finally {
                     node.endRecording()
@@ -176,6 +199,11 @@ internal class AmbientRenderer(
             scaleY = 1f,
             snapshot = snapshot,
             shader = shader,
+            hasSourceBounds = effectiveHasBounds,
+            sourceLeft = effectiveLeft,
+            sourceTop = effectiveTop,
+            sourceRight = effectiveRight,
+            sourceBottom = effectiveBottom,
         )
     }
 
@@ -199,7 +227,7 @@ internal class AmbientRenderer(
     private fun clearShaderCache() {
         lastSyncedConfig = null
         lastSyncedFullCrop = null
-        lastSyncedBitmap = null
+        lastSyncedTextureGeneration = -1L
         lastNormLeft = Float.NaN
         lastNormTop = Float.NaN
         lastNormRight = Float.NaN
@@ -236,13 +264,28 @@ internal class AmbientRenderer(
         scaleY: Float,
         snapshot: AmbientRenderSnapshot,
         shader: AmbientShaderDelegate?,
+        hasSourceBounds: Boolean,
+        sourceLeft: Float,
+        sourceTop: Float,
+        sourceRight: Float,
+        sourceBottom: Float,
     ) {
         val config = snapshot.config
         if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (config.spreadLimit <= 0f) return
-            syncShaderUniforms(shader, snapshot, viewportWidth, viewportHeight)
+            syncShaderUniforms(
+                shader = shader,
+                snapshot = snapshot,
+                viewportWidth = viewportWidth,
+                viewportHeight = viewportHeight,
+                hasSourceBounds = hasSourceBounds,
+                sourceLeft = sourceLeft,
+                sourceTop = sourceTop,
+                sourceRight = sourceRight,
+                sourceBottom = sourceBottom,
+            )
             shader.updateResolution(targetWidth.toFloat(), targetHeight.toFloat())
-            if (snapshot.hasSourceBounds) {
+            if (hasSourceBounds) {
                 if (glowBoundsRect.isEmpty) return
                 val left = (glowBoundsRect.left * scaleX - 2f).coerceIn(0f, targetWidth.toFloat())
                 val top = (glowBoundsRect.top * scaleY - 2f).coerceIn(0f, targetHeight.toFloat())
@@ -290,6 +333,11 @@ internal class AmbientRenderer(
         snapshot: AmbientRenderSnapshot,
         viewportWidth: Int,
         viewportHeight: Int,
+        hasSourceBounds: Boolean,
+        sourceLeft: Float,
+        sourceTop: Float,
+        sourceRight: Float,
+        sourceBottom: Float,
     ) {
         val config = snapshot.config
         val prev = lastSyncedConfig
@@ -335,13 +383,13 @@ internal class AmbientRenderer(
         val normTop: Float
         val normRight: Float
         val normBottom: Float
-        if (snapshot.hasSourceBounds) {
+        if (hasSourceBounds) {
             val invW = 1f / viewportWidth.toFloat()
             val invH = 1f / viewportHeight.toFloat()
-            normLeft = snapshot.sourceLeft * invW
-            normTop = snapshot.sourceTop * invH
-            normRight = snapshot.sourceRight * invW
-            normBottom = snapshot.sourceBottom * invH
+            normLeft = sourceLeft * invW
+            normTop = sourceTop * invH
+            normRight = sourceRight * invW
+            normBottom = sourceBottom * invH
         } else {
             normLeft = 0f
             normTop = 0f
@@ -361,8 +409,8 @@ internal class AmbientRenderer(
         }
 
         val bitmap = snapshot.agslBitmap
-        if (bitmap != null && bitmap !== lastSyncedBitmap) {
-            lastSyncedBitmap = bitmap
+        if (bitmap != null && snapshot.agslTextureGeneration != lastSyncedTextureGeneration) {
+            lastSyncedTextureGeneration = snapshot.agslTextureGeneration
             shader.updateTexture(bitmap)
         }
     }
