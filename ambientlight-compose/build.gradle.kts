@@ -63,7 +63,12 @@ dependencies {
 
 mavenPublishing {
     publishToMavenCentral(automaticRelease = false)
-    signAllPublications()
+    val hasSigningKey = providers.gradleProperty("signingInMemoryKey").isPresent ||
+        providers.gradleProperty("signing.keyId").isPresent ||
+        providers.gradleProperty("signing.gnupg.keyName").isPresent
+    if (hasSigningKey) {
+        signAllPublications()
+    }
 
     coordinates(
         groupId = providers.gradleProperty("GROUP").get(),

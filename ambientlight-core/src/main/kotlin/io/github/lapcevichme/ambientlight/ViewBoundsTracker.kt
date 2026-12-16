@@ -58,10 +58,20 @@ internal class ViewBoundsTracker(
         this.sink = sink
         hasPositionSignature = false
         val view = viewRef.get() ?: return
+        val listener = OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            if (trackBounds) {
+                syncBounds()
+            } else if (lastApplyViewClip) {
+                val newW = right - left
+                val newH = bottom - top
+                if (newW != lastClippedWidth || newH != lastClippedHeight) {
+                    applyClipBounds(lastTargetCrop, applyViewClip = true)
+                }
+            }
+        }
+        layoutListener = listener
+        view.addOnLayoutChangeListener(listener)
         if (trackBounds) {
-            val listener = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncBounds() }
-            layoutListener = listener
-            view.addOnLayoutChangeListener(listener)
             syncPreDrawListener()
             syncBounds()
             view.post(syncRunnable)
