@@ -25,3 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "AmbientLight"
 include(":app")
 include(":ambientlight")
+include(":ambientlight-core")
+include(":ambientlight-compose")

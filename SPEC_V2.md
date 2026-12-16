@@ -317,8 +317,9 @@ Port the following battle-tested implementations from `v1` into `:ambientlight-c
 
 ## 6. Build, Quality & Maven Central Publishing
 
-- **Publishing plugin:** `com.vanniktech.maven.publish` configured in both `:ambientlight-core` and `:ambientlight-compose` targeting Sonatype Central Portal (`AUTOMATIC` or manual release, GPG signing via Gradle properties/CI secrets, sources + javadoc jars, MIT license, SCM metadata). Verify compatibility with AGP `9.4.1` during Phase 1.
-- **Binary Compatibility Validator:** `org.jetbrains.kotlinx.binary-compatibility-validator` (or Kotlin 2.2 built-in `abiValidation` if AGP 9.x requires it — decide & verify in Phase 1) applied to `:ambientlight-core` and `:ambientlight-compose` (`:app` ignored). Run `apiDump` at the end of each phase that introduces public API so `apiCheck` stays green continuously.
+- **Publishing plugin:** `com.vanniktech.maven.publish` (`0.37.0`) configured in both `:ambientlight-core` and `:ambientlight-compose` targeting Sonatype Central Portal (manual release, GPG signing via Gradle properties/CI secrets, sources + javadoc jars, MIT license, SCM metadata). Uses `JavadocJar.Empty()` during development; replace with Dokka (`JavadocJar.Dokka(...)`) in Phase 6 for full KDoc JARs before publishing `2.0.0`.
+- **Binary Compatibility Validator:** `org.jetbrains.kotlinx.binary-compatibility-validator` (`0.18.1`) wired directly to AGP 9.x `bundleLibCompileToJarRelease` via `KotlinApiBuildTask` / `KotlinApiCompareTask` for `:ambientlight-core` and `:ambientlight-compose` (`:app` ignored). AGP-generated `R` (`R`, `R$attr`, `R$styleable`) and `BuildConfig` classes are excluded via `ignoredClasses` so resource IDs do not churn `.api` files. Run `apiDump` at the end of each phase that introduces public API so `apiCheck` stays green continuously.
+- **Dependency Boundary Gate:** `checkDependencyBoundaries` inspects `releaseRuntimeClasspath` of `:ambientlight-core` and `:ambientlight-compose` and is wired into each module's `check` lifecycle task alongside `apiCheck`.
 - **Explicit API:** `kotlin { explicitApi() }` in both library modules.
 
 ---
@@ -349,5 +350,6 @@ Execute phases sequentially. Every phase must pass all verification commands fro
    - Migrate `:app` scenes and instrumentation/e2e tests to `v2` API; remove old `:ambientlight` module.
    - Finalize `.api` dumps (`./gradlew apiDump`) and run full verification (`test`, `compileReleaseKotlin`, `apiCheck`).
 6. **Phase 6 — Documentation & Release Prep**
+   - Configure Dokka in `:ambientlight-core` and `:ambientlight-compose` and switch `AndroidSingleVariantLibrary` from `JavadocJar.Empty()` to Dokka-generated KDoc JARs for Maven Central.
    - Update `README.md` for `2.0.0` (Maven Central coords, Compose `Modifier` + Media3 5-line snippet + Image backdrop example).
    - Write `MIGRATION_V2.md` (`v1.3.0` → `v2.0.0`).
