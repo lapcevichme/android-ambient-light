@@ -16,6 +16,7 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.binary.compatibility.validator) apply false
+    alias(libs.plugins.dokka) apply false
     alias(libs.plugins.vanniktech.maven.publish) apply false
 }
 

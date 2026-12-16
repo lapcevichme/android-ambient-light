@@ -70,7 +70,7 @@ public fun AmbientVideoConnector(
 
 /**
  * High-level Composable hosting a hardware-overlay [SurfaceView] that automatically attaches to
- * [state] (defaulting to [LocalAmbientLightState.current]) and reports its bounds via
+ * [state] (defaulting to [LocalAmbientLightState]) and reports its bounds via
  * [Modifier.ambientSourceBounds].
  */
 @Composable
@@ -124,7 +124,7 @@ public fun AmbientSurfaceView(
 
 /**
  * High-level Composable hosting an [InterceptingTextureView] that automatically attaches to
- * [state] (defaulting to [LocalAmbientLightState.current]) and reports its bounds via
+ * [state] (defaulting to [LocalAmbientLightState]) and reports its bounds via
  * [Modifier.ambientSourceBounds].
  */
 @Composable

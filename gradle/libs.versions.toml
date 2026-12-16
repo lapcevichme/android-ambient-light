@@ -2,6 +2,7 @@
 agp = "9.4.1"
 androidxAnnotation = "1.9.1"
 binaryCompatibilityValidator = "0.18.1"
+dokka = "2.3.1"
 coreKtx = "1.19.1"
 coreKtxLib = "1.15.0"
 composeRuntimeAnnotation = "1.9.0"
@@ -58,5 +59,6 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 binary-compatibility-validator = { id = "org.jetbrains.kotlinx.binary-compatibility-validator", version.ref = "binaryCompatibilityValidator" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 vanniktech-maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "vanniktechMavenPublish" }
 
